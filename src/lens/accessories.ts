@@ -43,6 +43,11 @@ export const HIP_RIGHT = 24;
 
 export type AccessoryKind = 'fangs' | 'collar' | 'hood' | 'clip' | 'clipRight' | 'hat' | 'forehead' | 'torso';
 
+/** Kinds that size or place themselves from pose landmarks (shoulders 11, 12 and hips 23, 24): the collar and the ribcage. */
+export function needsBodyAnchors(kind: AccessoryKind): boolean {
+  return kind === 'collar' || kind === 'torso';
+}
+
 /** Pieces that sit on the top of the head. */
 const HAT_IDS: readonly string[] = ['witch_hat', 'pumpkin_stem', 'devil_horns'];
 

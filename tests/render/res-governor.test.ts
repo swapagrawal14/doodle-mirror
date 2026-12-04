@@ -59,4 +59,22 @@ describe('ResGovernor', () => {
     expect(feed(g, 900, 1000)).toBe(0);
     expect(g.scale).toBe(1);
   });
+
+  it('caps the long side at 720 once the frame rate drops and lifts it on recovery', () => {
+    const g = new ResGovernor();
+    expect(g.maxSide).toBe(Infinity);
+    feed(g, 1000 / 20, CONFIG.LENS_RES_DROP_DWELL_FRAMES + 20);
+    expect(g.maxSide).toBe(720);
+    feed(g, 1000 / 60, CONFIG.LENS_RES_RAISE_DWELL_FRAMES * 3);
+    expect(g.scale).toBe(1);
+    expect(g.maxSide).toBe(Infinity);
+  });
+
+  it('drops under the 30 fps target, not at it', () => {
+    const g = new ResGovernor();
+    feed(g, 1000 / 29, 600);
+    expect(g.scale).toBe(1);
+    feed(g, 1000 / 24, 600);
+    expect(g.scale).toBeLessThan(1);
+  });
 });

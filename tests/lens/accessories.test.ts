@@ -12,6 +12,7 @@ import {
   placeItem,
   shoulderWidth,
   LM,
+  needsBodyAnchors,
 } from '../../src/lens/accessories';
 import { parseLensManifest, type LensItem } from '../../src/lens/costumes';
 import { createTrackingResult, type Landmark } from '../../src/tracking/types';
@@ -344,5 +345,14 @@ describe('extra costume placement', () => {
       expect(s.primed).toBe(true);
       expect(s.alpha).toBe(1);
     }
+  });
+});
+
+describe('needsBodyAnchors', () => {
+  it('only the collar and the ribcage need pose landmarks', () => {
+    const kinds = ['fangs', 'collar', 'hood', 'clip', 'clipRight', 'hat', 'forehead', 'torso'] as const;
+    expect(kinds.filter((k) => needsBodyAnchors(k))).toEqual(['collar', 'torso']);
+    expect(needsBodyAnchors(kindOf('skeleton_ribcage')!)).toBe(true);
+    expect(needsBodyAnchors(kindOf('pumpkin_face')!)).toBe(false);
   });
 });

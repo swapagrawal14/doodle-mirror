@@ -22,6 +22,8 @@ export const CONFIG = {
   WRIST_HISTORY_FRAMES: 10,
   /** Hand landmarker runs every Nth frame. */
   HAND_EVERY_N_FRAMES: 2,
+  /** Puppet runs pose on every Nth tracked frame (offset so it alternates with the hand pass); the last pose is kept in between. */
+  PUPPET_POSE_EVERY_N_FRAMES: 2,
 
   // Eyes
   /** EAR above this is open. */
@@ -166,7 +168,9 @@ export const CONFIG = {
   /** The resolution scale never goes below this (a sharp look). */
   LENS_MIN_RES_SCALE: 0.75,
   /** The ResGovernor drops one rung when the smoothed frame rate stays under this. */
-  LENS_RES_DROP_FPS: 26,
+  LENS_RES_DROP_FPS: 28,
+  /** While the ResGovernor is under full scale (fps short of the 30 target) the internal long side is capped at this many pixels. */
+  LENS_RES_CAP_SIDE: 720,
   /** The ResGovernor raises one rung when the smoothed frame rate stays above this. */
   LENS_RES_RAISE_FPS: 50,
   /** Frames under LENS_RES_DROP_FPS before a drop. */

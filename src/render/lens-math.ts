@@ -230,6 +230,8 @@ export function outputSize(
   cssH: number,
   dpr: number,
   resScale: number,
+  /** Extra cap on the long side (the ResGovernor sets it once the frame rate drops). Applied last, so it also beats the short side minimum. */
+  maxSide = Infinity,
 ): { w: number; h: number; pxScale: number } {
   const aspect = videoW > 0 && videoH > 0 ? videoW / videoH : cssW > 0 && cssH > 0 ? cssW / cssH : 1;
   const k = Math.min(Math.max(1, dpr || 1), CONFIG.LENS_DPR_CAP) * (resScale > 0 ? resScale : 1);
@@ -244,6 +246,11 @@ export function outputSize(
   const short = Math.min(w, h);
   if (short < CONFIG.LENS_MIN_SHORT_SIDE) {
     const f = CONFIG.LENS_MIN_SHORT_SIDE / short;
+    w *= f;
+    h *= f;
+  }
+  if (Math.max(w, h) > maxSide) {
+    const f = maxSide / Math.max(w, h);
     w *= f;
     h *= f;
   }

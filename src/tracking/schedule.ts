@@ -48,13 +48,25 @@ export function trackerNeeds(input: NeedsInput, out: TrackerNeeds = createNeeds(
 
 /**
  * What runs on tracked frame `frame` (0, 1, 2, ...). Face runs every frame. Hands run on every `handEveryN`th frame.
- * Pose runs every frame in puppet mode and on every `lensPoseEveryN`th frame in lens mode.
+ * Pose runs on every `lensPoseEveryN`th frame in lens mode and every `puppetPoseEveryN`th frame (offset from the hands) in puppet mode.
  */
-export function plan(frame: number, needs: TrackerNeeds, handEveryN: number, lensPoseEveryN = 2, out: FramePlan = createPlan()): FramePlan {
+export function plan(
+  frame: number,
+  needs: TrackerNeeds,
+  handEveryN: number,
+  lensPoseEveryN = 2,
+  out: FramePlan = createPlan(),
+  puppetPoseEveryN = 1,
+): FramePlan {
   out.face = true;
   out.hand = needs.hand && frame % Math.max(1, handEveryN) === 0;
-  const poseEvery = needs.mode === 'lens' ? Math.max(1, lensPoseEveryN) : 1;
-  out.pose = needs.pose && frame % poseEvery === 0;
+  if (needs.mode === 'lens') {
+    out.pose = needs.pose && frame % Math.max(1, lensPoseEveryN) === 0;
+  } else {
+    // Puppet: pose on the frames the hand pass skips, so the two heavy models do not land on the same frame.
+    const every = Math.max(1, puppetPoseEveryN);
+    out.pose = needs.pose && (every === 1 || frame % every === every - 1);
+  }
   return out;
 }
 

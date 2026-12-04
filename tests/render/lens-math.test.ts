@@ -133,6 +133,16 @@ describe('outputSize', () => {
     expect(a.w).toBe(1000);
     expect(a.pxScale).toBe(2);
   });
+  it('caps the long side at maxSide even when the short side minimum would raise it', () => {
+    const o = outputSize(1280, 720, 1000, 562, 2, 0.875, 720);
+    expect(Math.max(o.w, o.h)).toBeLessThanOrEqual(720);
+    expect(o.w / o.h).toBeCloseTo(16 / 9, 1);
+    const p = outputSize(720, 1280, 400, 711, 2, 0.875, 720);
+    expect(Math.max(p.w, p.h)).toBeLessThanOrEqual(720);
+  });
+  it('leaves the size alone when maxSide is not reached', () => {
+    expect(outputSize(640, 480, 300, 225, 2, 1, 720)).toEqual(outputSize(640, 480, 300, 225, 2, 1, 2000));
+  });
   it('caps the long side at 1280', () => {
     const o = outputSize(1280, 720, 1000, 562, 2, 1);
     expect(Math.max(o.w, o.h)).toBeLessThanOrEqual(1280);

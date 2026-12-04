@@ -23,7 +23,7 @@ import { nextFrame, yieldToRender } from './util/yield';
 import { ResGovernor } from './render/res-governor';
 import { LensRenderer } from './render/lens';
 import { Costumes } from './render/costumes';
-import { AccessoryTracker } from './lens/accessories';
+import { AccessoryTracker, needsBodyAnchors } from './lens/accessories';
 import { EXTRA_COSTUMES, costumePaint, extraItemIds, isExtraCostume, itemsForSkin, puppetSkinFor, type CostumeId } from './lens/costumes';
 import { createCostumeToggle } from './ui/costume-controls';
 import { Segmenter } from './tracking/segmenter';
@@ -167,6 +167,7 @@ async function boot(): Promise<void> {
   let sizeKeyH = 0;
   let sizeKeyDpr = 0;
   let sizeKeyScale = 0;
+  let sizeKeyMax = 0;
   const applyLensSize = (l: LensRenderer): void => {
     const vw = video.videoWidth;
     const vh = video.videoHeight;
@@ -175,12 +176,14 @@ async function boot(): Promise<void> {
     const css = { w: Math.round(cover.w), h: Math.round(cover.h) };
     const dpr = window.devicePixelRatio || 1;
     const scale = resGovernor.scale;
-    if (css.w === sizeKeyW && css.h === sizeKeyH && dpr === sizeKeyDpr && scale === sizeKeyScale) return;
+    const maxSide = resGovernor.maxSide;
+    if (css.w === sizeKeyW && css.h === sizeKeyH && dpr === sizeKeyDpr && scale === sizeKeyScale && maxSide === sizeKeyMax) return;
     sizeKeyW = css.w;
     sizeKeyH = css.h;
     sizeKeyDpr = dpr;
     sizeKeyScale = scale;
-    const size = outputSize(vw, vh, css.w, css.h, dpr, scale);
+    sizeKeyMax = maxSide;
+    const size = outputSize(vw, vh, css.w, css.h, dpr, scale, maxSide);
     l.pxScale = size.pxScale;
     l.setOutputSize(size.w, size.h);
   };
@@ -1189,7 +1192,7 @@ async function boot(): Promise<void> {
       const detectGate = new DetectGate(CONFIG.TRACK_BUDGET_MS);
       const currentNeeds = (): TrackerNeeds => {
         let shoulderItems = false;
-        for (const s of accessories.states) if ((s.kind === 'collar' || s.kind === 'torso')) shoulderItems = true;
+        for (const s of accessories.states) if (needsBodyAnchors(s.kind)) shoulderItems = true;
         return trackerNeeds({ mode: lens && lensActive() ? 'lens' : 'puppet', shoulderItems, airOn, waveOn: fxOn }, needs);
       };
       /** Lens detection: face first, then segmentation, hands and pose each in a later macrotask so a pending render can run. */
@@ -1229,7 +1232,11 @@ async function boot(): Promise<void> {
             .finally(() => detectGate.end(t0, performance.now()));
           return;
         }
+        // Puppet: a pass that overran the budget makes the tracker rest for the overrun, so the render loop gets the time back.
+        if (!detectGate.tryBegin(now)) return;
+        const t0 = performance.now();
         const result = tracker.detect(video, now, n);
+        detectGate.end(t0, performance.now());
         aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
         latest = result;
         trackVersion++;

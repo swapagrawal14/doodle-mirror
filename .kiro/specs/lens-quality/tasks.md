@@ -15,5 +15,5 @@
 - [x] 2. Colours: darks stay dark, mask edge feathered 3 px without a white halo, Medium is the default look with a smaller smoothing radius.
 - [x] 3. Full screen and slim UI (see lens-polish-v3 tasks).
 - [x] 4. Item 4 (see lens-polish-v3 tasks).
-- [ ] 5. Item 5 (see lens-polish-v3 tasks).
+- [x] 5. Item 5: speed scheduling and 720 px cap (see lens-polish-v3 tasks).
 - [ ] 6. Device check (not possible in the sandbox): eyes, mouth and face skin on a real phone.
