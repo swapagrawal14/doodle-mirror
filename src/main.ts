@@ -92,7 +92,13 @@ async function boot(): Promise<void> {
   if (!lensCtx) throw new Error('Canvas 2D is not available in this browser');
   const accessories = new AccessoryTracker();
   let segmenter: Segmenter | null = null;
-  let lastSegMs = 0;
+  /** Time between the last two animation frames while the lens draws, 0 otherwise. Feeds the segmentation governor. */
+  let renderMs = 0;
+  let lastRafMs = 0;
+  /** Collar pass: the person layer is kept here so the face can be redrawn over the collar. */
+  const personLayer = document.createElement('canvas');
+  const personCtx = personLayer.getContext('2d');
+  if (!personCtx) throw new Error('Canvas 2D is not available in this browser');
   /** The lens draws while it exists, its context is alive and the camera has produced a frame. */
   const lensActive = (): boolean => mode === 'lens' && lens !== null && !lens.lost;
   const fitLens = (): void => {
@@ -138,7 +144,8 @@ async function boot(): Promise<void> {
       return;
     }
     try {
-      recorder.canvas = pickRecordSource(mode, lensOut, stage.canvas);
+      // Record what is on screen: after a lens context loss the puppet is drawn even though the mode is still lens.
+      recorder.canvas = pickRecordSource(shownLens ? 'lens' : 'puppet', lensOut, stage.canvas);
       const { audio } = await recorder.start(
         (left) => controls.setRecording(true, left),
         (clip) => {
@@ -165,7 +172,26 @@ async function boot(): Promise<void> {
     onDebugToggle: () => debug.toggle(),
     onPuppetToggle: () => setMode(mode === 'lens' ? 'puppet' : 'lens'),
   });
-  if (lens) addLensSliders(debug, lens.params);
+  if (lens) {
+    addLensSliders(debug, lens.params);
+    const l = lens;
+    l.onContextChange = () => {
+      if (l.failed) {
+        // The rebuild threw: the lens will not come back this session, so make the puppet the real mode.
+        mode = 'puppet';
+        controls.setPuppet(true, false);
+        controls.notify('Doodle Lens stopped after a graphics reset. Reload the page to get it back. Showing the puppet.');
+      } else if (l.lost) {
+        controls.setPuppet(true);
+        controls.notify('Doodle Lens paused: the graphics context was lost. Showing the puppet until it returns.');
+      } else {
+        controls.setPuppet(mode === 'puppet');
+        controls.notify('');
+      }
+      // A recording of the lens canvas would freeze, so end it and keep what was captured.
+      if (recorder.recording && l.lost) recorder.stop();
+    };
+  }
   controls.setPuppet(mode === 'puppet', lens !== null);
   const setMode = (next: AppMode): void => {
     if (next === mode || !lens) return;
@@ -323,7 +349,7 @@ async function boot(): Promise<void> {
     debug.setTarget(lensOn ? lensOut : stage.canvas);
   };
 
-  /** Lens frame: background, collar, doodled person, then the other accessories, all on `lensOut`. */
+  /** Lens frame: background, doodled person, collar, the face again, then the other accessories, all on `lensOut`. */
   const drawLens = (l: LensRenderer, c: Costumes, now: number): boolean => {
     if (video.readyState < 2 || video.videoWidth === 0) return false;
     if (video.currentTime !== lastVideoTime) {
@@ -353,9 +379,27 @@ async function boot(): Promise<void> {
     }
     l.render('background');
     lensCtx.drawImage(l.canvas, 0, 0);
-    for (const s of accessories.states) if (s.kind === 'collar') c.draw(lensCtx, s);
     l.render('person');
     lensCtx.drawImage(l.canvas, 0, 0);
+    // The collar sits over the body but under the face: draw it, then put the face oval of the person back on top.
+    let collar = false;
+    for (const s of accessories.states) if (s.kind === 'collar' && s.alpha > 0.01 && s.primed) collar = true;
+    if (collar && accessories.hasFace) {
+      if (personLayer.width !== w || personLayer.height !== h) {
+        personLayer.width = w;
+        personLayer.height = h;
+      }
+      personCtx.clearRect(0, 0, w, h);
+      personCtx.drawImage(l.canvas, 0, 0);
+      for (const s of accessories.states) if (s.kind === 'collar') c.draw(lensCtx, s);
+      const m = accessories.faceMetrics;
+      lensCtx.save();
+      lensCtx.beginPath();
+      lensCtx.ellipse(m.ovalX, m.ovalY, m.faceWidth * CONFIG.COLLAR_FACE_CLIP_RX, m.ovalH * CONFIG.COLLAR_FACE_CLIP_RY, m.roll, 0, Math.PI * 2);
+      lensCtx.clip();
+      lensCtx.drawImage(personLayer, 0, 0);
+      lensCtx.restore();
+    }
     for (const s of accessories.states) if (s.kind !== 'collar') c.draw(lensCtx, s);
     const k = lensPoofScale();
     lensCtx.setTransform(k, 0, 0, k, 0, 0);
@@ -366,10 +410,15 @@ async function boot(): Promise<void> {
 
   const render = (now: number): void => {
     if (lens && costumes && lensActive() && tracking && drawLens(lens, costumes, now)) {
+      // A gap longer than 250 ms is a hidden tab or a stall, not a load figure.
+      renderMs = lastRafMs > 0 && now - lastRafMs < 250 ? now - lastRafMs : 0;
+      lastRafMs = now;
       showCanvas(true);
       requestAnimationFrame(render);
       return;
     }
+    lastRafMs = 0;
+    renderMs = 0;
     showCanvas(false);
     if (!rigActive() && !tracking) character.setFace(eyes.update(null, now), 'M', false);
     const { ctx } = stage;
@@ -403,9 +452,7 @@ async function boot(): Promise<void> {
         trackVersion++;
         if (lens && lensActive()) {
           if (segmenter) {
-            const frameMs = lastSegMs > 0 ? now - lastSegMs : 0;
-            lastSegMs = now;
-            if (segmenter.update(video, now, frameMs)) lens.setMask(segmenter.mask, segmenter.width, segmenter.height);
+            if (segmenter.update(video, now, renderMs)) lens.setMask(segmenter.mask, segmenter.width, segmenter.height);
           }
           debug.update({ result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
           return;

@@ -171,8 +171,11 @@ export const CONFIG = {
   LENS_FEATHER_PX: 2,
   /** Segmentation runs every frame until the frame rate drops under this, then every 2nd frame. */
   LENS_MIN_FPS: 24,
-  /** Segmentation goes back to every frame once the frame rate (at every 2nd frame) is above this. */
-  LENS_RECOVER_FPS: 40,
+  /**
+   * Segmentation goes back to every frame once the render loop (requestAnimationFrame, which also feels the
+   * segmentation cost) is above this. Kept under 60 so a 60 Hz display can reach it.
+   */
+  LENS_RECOVER_FPS: 45,
   /** Smoothing of the frame time average used by the segmentation governor (0..1, higher reacts faster). */
   LENS_FPS_EMA: 0.1,
   /** Minimum frames between segmentation rate changes, so the governor cannot flip-flop. */
@@ -193,6 +196,9 @@ export const CONFIG = {
   COLLAR_WIDTH_PER_FACE: 3.2,
   /** How far below the chin the collar anchor sits, in face widths. */
   COLLAR_DROP_FACES: 0.12,
+  /** The face is redrawn over the collar through an ellipse: half width in face widths, half height in face oval heights. */
+  COLLAR_FACE_CLIP_RX: 0.5,
+  COLLAR_FACE_CLIP_RY: 0.5,
   /** Ghost hood: face oval width in the art maps to this multiple of the tracked face width. */
   HOOD_OVAL_PER_FACE: 1.15,
   /** Hair clip width as a multiple of the face width. */

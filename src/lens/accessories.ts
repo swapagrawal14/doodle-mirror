@@ -52,6 +52,8 @@ export interface FaceMetrics {
   /** Face oval centre. */
   ovalX: number;
   ovalY: number;
+  /** Face oval height: forehead top to chin. */
+  ovalH: number;
   mouthWidth: number;
   lipX: number;
   lipY: number;
@@ -64,7 +66,7 @@ export interface FaceMetrics {
 
 export function createFaceMetrics(): FaceMetrics {
   return {
-    faceWidth: 0, roll: 0, ovalX: 0, ovalY: 0, mouthWidth: 0, lipX: 0, lipY: 0, chinX: 0, chinY: 0, templeX: 0, templeY: 0,
+    faceWidth: 0, roll: 0, ovalX: 0, ovalY: 0, ovalH: 0, mouthWidth: 0, lipX: 0, lipY: 0, chinX: 0, chinY: 0, templeX: 0, templeY: 0,
   };
 }
 
@@ -86,6 +88,7 @@ export function computeFaceMetrics(lm: readonly Landmark[], w: number, h: number
   const chin = lm[LM.chin];
   out.ovalX = ((top.x + chin.x) / 2 + (ca.x + cb.x) / 2) * 0.5 * w;
   out.ovalY = ((top.y + chin.y) / 2 + (ca.y + cb.y) / 2) * 0.5 * h;
+  out.ovalH = Math.hypot((top.x - chin.x) * w, (top.y - chin.y) * h);
   out.mouthWidth = Math.hypot((lm[LM.mouthA].x - lm[LM.mouthB].x) * w, (lm[LM.mouthA].y - lm[LM.mouthB].y) * h);
   out.lipX = lm[LM.upperLip].x * w;
   out.lipY = lm[LM.upperLip].y * h;
@@ -215,6 +218,17 @@ export class AccessoryTracker {
   private readonly raw = createPlacement();
   private lastMs = -1;
   private faceWasLost = true;
+  private faceOk = false;
+
+  /** Raw face geometry of the last `update`. Valid only while `hasFace` is true. */
+  get faceMetrics(): Readonly<FaceMetrics> {
+    return this.metrics;
+  }
+
+  /** True when the last `update` found a usable face. */
+  get hasFace(): boolean {
+    return this.faceOk;
+  }
 
   setItems(items: readonly LensItem[]): void {
     this.states.length = 0;
@@ -234,6 +248,7 @@ export class AccessoryTracker {
     this.lastMs = nowMs;
     const step = CONFIG.ACCESSORY_FADE_MS > 0 ? dt / CONFIG.ACCESSORY_FADE_MS : 1;
     const ok = face !== null && computeFaceMetrics(face, w, h, this.metrics);
+    this.faceOk = ok;
     if (!ok) {
       for (const s of this.states) {
         s.shown = false;

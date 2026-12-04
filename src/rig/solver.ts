@@ -82,8 +82,9 @@ export class Bone {
 
   update(angle: number, visible: boolean, nowMs: number, dtMs: number): number {
     if (visible) {
-      // Coming back after a gap: start the filter at the new angle so the arm does not sweep from a stale value.
-      if (this.lostMs > 0 || this.weight === 0) this.filter.reset();
+      // Coming back after the hold expired: start the filter at the new angle so the arm does not sweep from a
+      // stale value. A short dropout keeps the filter history, so a flickering visibility does not jump the bone.
+      if (this.lostMs >= CONFIG.RIG_HOLD_MS || this.weight === 0) this.filter.reset();
       this.lostMs = 0;
       this.filtered = wrapAngle(this.filter.filter(angle, nowMs));
     } else {

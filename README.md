@@ -15,14 +15,14 @@ A Snapchat-lens style mode: your live camera is the animation, so every gesture 
 - **Background:** the MediaPipe multiclass selfie segmenter (`selfie_multiclass_256x256.tflite`, self-hosted) cuts you out and `assets/bg/haunted.png` goes behind you. The mask edge is feathered.
 - **Costumes** (`assets/lens/lens.json`, `src/lens/accessories.ts`) are placed from the 478 face landmarks and smoothed with a One Euro filter, and fade out when no face is found:
   - Fangs hang from the upper lip and show only while `jawOpen` is above 0.15 (they peek out when you talk), at 1.15 x the mouth width.
-  - The vampire collar sits under the chin, 2.4 x shoulder width when both shoulders are visible, else 3.2 x face width. It is drawn behind you.
+  - The vampire collar sits under the chin, 2.4 x shoulder width when both shoulders are visible, else 3.2 x face width. It is drawn over your body and under your face (the face oval of the person layer is redrawn on top of it).
   - The ghost hood is scaled so its face oval is 1.15 x your face width and centred on your face oval.
   - Hair clips sit above your screen-left temple at 0.35 x face width. All pieces rotate with the roll of your eye line.
-  - Layer order: background, collar, doodled person, everything else.
+  - Layer order: background, doodled person, collar, face oval of the person, everything else.
 - **Outfit buttons and the fog poof** change the accessory set (default: tulip clip, vampire: collar, fangs, bat clip, ghost: hood, ghost clip).
 - **Puppet** button (or `P`) switches to the puppet rig and back. The costume stays in sync.
 - **Recording** captures the lens composite (never the raw webcam image) in lens mode and the rig stage in puppet mode.
-- **Frame rate governor:** segmentation runs every frame until the smoothed rate drops under 24 fps, then every 2nd frame (the last mask is reused) and the shader passes drop from 0.75 to 0.5 of the lens size. They return above 40 fps after a 90 frame dwell, so they cannot flip-flop. See `LENS_*` in `src/config.ts`.
+- **Frame rate governor:** segmentation runs every frame until the smoothed rate drops under 24 fps, then every 2nd frame (the last mask is reused) and the shader passes drop from 0.75 to 0.5 of the lens size. They return above 45 fps, measured on the render loop (not the camera), after a 90 frame dwell, so they cannot flip-flop. See `LENS_*` in `src/config.ts`.
 - **Debug sliders:** press `D` for the debug panel. The Doodle lens group has live sliders for smoothing, levels, saturation, ink strength, ink threshold, grain and edge feather.
 - **Models:** face, hand and pose landmarkers plus the selfie segmenter, all fetched by `npm run fetch-models` and served from this site.
 - If WebGL2 or the lens art is unavailable, the app starts in Puppet mode. Set `LENS_MODE: false` in `src/config.ts` to start there on purpose.

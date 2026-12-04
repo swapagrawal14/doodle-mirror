@@ -163,6 +163,31 @@ describe('RigSolver', () => {
     expect(s.pose.R.fore).toBeCloseTo(tracked, 1);
   });
 
+  it('keeps the filter history for a short dropout and resets only after the hold expired', () => {
+    const s = new RigSolver();
+    const lm = upright();
+    lm[16] = { x: 0.8, y: 0.55, visibility: 1 };
+    let t = 0;
+    for (let i = 0; i < 30; i++) s.update(lm, 1, (t += 33));
+    const bone = (s as unknown as { bones: { R: { fore: { lostMs: number; filter: { reset: () => void } } } } }).bones.R.fore;
+    let resets = 0;
+    const reset = bone.filter.reset.bind(bone.filter);
+    bone.filter.reset = () => {
+      resets++;
+      reset();
+    };
+    lm[16].visibility = 0;
+    s.update(lm, 1, (t += 33));
+    lm[16].visibility = 1;
+    s.update(lm, 1, (t += 33));
+    expect(resets).toBe(0);
+    lm[16].visibility = 0;
+    for (let i = 0; i < Math.ceil(CONFIG.RIG_HOLD_MS / 33) + 2; i++) s.update(lm, 1, (t += 33));
+    lm[16].visibility = 1;
+    s.update(lm, 1, (t + 33));
+    expect(resets).toBe(1);
+  });
+
   it('uses the lowered visibility threshold', () => {
     expect(CONFIG.RIG_VISIBILITY_MIN).toBe(0.3);
     const s = new RigSolver();

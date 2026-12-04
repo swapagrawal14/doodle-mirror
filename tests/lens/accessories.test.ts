@@ -65,6 +65,7 @@ describe('face metrics', () => {
     const m = metrics(face(420, 310, 160));
     expect(m.ovalX).toBeCloseTo(420, 6);
     expect(m.ovalY).toBeCloseTo(310, 6);
+    expect(m.ovalH).toBeGreaterThan(m.faceWidth * 0.8);
     const flat = face();
     flat[LM.cheekB] = { ...flat[LM.cheekA] };
     expect(computeFaceMetrics(flat, W, H, createFaceMetrics())).toBe(false);

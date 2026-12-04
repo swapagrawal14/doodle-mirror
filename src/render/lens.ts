@@ -16,8 +16,8 @@ export type LensLayer = 'composite' | 'background' | 'person';
  *
  *   lens.prepare(video)                       // runs the heavy doodle passes once per camera frame
  *   lens.render('background'); ctx.drawImage(lens.canvas, ...)
- *   ... items that sit behind the person, e.g. the vampire collar ...
  *   lens.render('person');     ctx.drawImage(lens.canvas, ...)
+ *   ... the vampire collar goes over the person, then the person is redrawn through the face oval clip ...
  *   ... everything else on top: fangs, hood, hair clips ...
  *
  * `render` is cheap (one full screen pass over cached textures). The WebGL drawing buffer is not preserved,
@@ -203,6 +203,7 @@ export class LensRenderer {
   private bgW = 1;
   private bgH = 1;
   private contextLost = false;
+  private restoreFailed = false;
   private disposed = false;
   private prepared = false;
 
@@ -225,6 +226,11 @@ export class LensRenderer {
 
   get lost(): boolean {
     return this.contextLost;
+  }
+
+  /** True when a context restore was attempted and the rebuild threw. The lens will not come back. */
+  get failed(): boolean {
+    return this.restoreFailed;
   }
 
   /** Loads assets/bg/haunted.png (BASE_URL aware). Until it resolves a dark purple fill is used. */
@@ -365,6 +371,7 @@ export class LensRenderer {
       this.contextLost = false;
       if (this.bgImage) this.uploadBackground();
     } catch (err) {
+      this.restoreFailed = true;
       console.warn('Could not rebuild the lens after a WebGL context loss', err);
     }
     this.onContextChange?.();
