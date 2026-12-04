@@ -41,10 +41,11 @@ precision highp float;
 uniform sampler2D u_video;
 uniform vec2 u_texel; // 1 / pass size
 uniform int u_radius;
+uniform float u_mirror; // 1 = selfie mirror (front camera), 0 = as the camera sees it
 in vec2 v_uv;
 out vec4 o;
 
-vec3 cam(vec2 uv) { return texture(u_video, vec2(1.0 - uv.x, uv.y)).rgb; }
+vec3 cam(vec2 uv) { return texture(u_video, vec2(u_mirror > 0.5 ? 1.0 - uv.x : uv.x, uv.y)).rgb; }
 
 void main() {
   if (u_radius < 1) { o = vec4(cam(v_uv), 1.0); return; }
@@ -126,6 +127,7 @@ uniform float u_feather; // half width of the mask smoothstep
 uniform int u_hasMask;
 uniform int u_hasBg;
 uniform int u_layer; // 0 composite, 1 background, 2 person
+uniform float u_mirror; // same as the smoothing pass: the mask comes from the unmirrored frame
 in vec2 v_uv;
 out vec4 o;
 
@@ -152,7 +154,7 @@ void main() {
   vec3 bg = u_hasBg == 1 ? texture(u_bg, v_uv * u_bgFit.xy + u_bgFit.zw).rgb : vec3(0.1, 0.07, 0.15);
   float a = 1.0;
   if (u_hasMask == 1) {
-    float m = texture(u_mask, vec2(1.0 - v_uv.x, v_uv.y)).r; // mask comes from the unmirrored frame
+    float m = texture(u_mask, vec2(u_mirror > 0.5 ? 1.0 - v_uv.x : v_uv.x, v_uv.y)).r; // mask comes from the unmirrored frame
     a = smoothstep(0.5 - u_feather, 0.5 + u_feather, m);
   }
   if (u_layer == 1) { o = vec4(bg, 1.0); return; }
@@ -216,6 +218,8 @@ export class LensRenderer {
   readonly params: LensParams = defaultLensParams();
   /** Fraction of the lens size used by the smoothing and ink passes. The frame governor lowers it on slow devices. */
   passScale: number = CONFIG.LENS_SCALE;
+  /** Selfie mirror: true for the front camera and video files, false for the back camera. Also flips the paint UVs. */
+  mirror = true;
   /** Called when the GL context is lost or restored. */
   onContextChange: (() => void) | null = null;
 
@@ -240,6 +244,8 @@ export class LensRenderer {
   private disposed = false;
   private prepared = false;
   private paintGl: PaintGl | null = null;
+  /** The `mirror` value the paint UV buffer was built for. */
+  private paintUvMirror = true;
   private paintImage: HTMLImageElement | null = null;
   private readonly paintPos = new Float32Array(FACE_VERTEX_COUNT * 2);
 
@@ -328,6 +334,7 @@ export class LensRenderer {
     this.bind(0, this.videoTex);
     gl.uniform1i(smoothP.u.u_video, 0);
     gl.uniform2f(smoothP.u.u_texel, 1 / smooth.w, 1 / smooth.h);
+    gl.uniform1f(smoothP.u.u_mirror, this.mirror ? 1 : 0);
     gl.uniform1i(smoothP.u.u_radius, Math.round(Math.min(4, Math.max(0, this.params.smoothRadius))));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -375,6 +382,7 @@ export class LensRenderer {
     gl.uniform1f(c.u.u_feather, featherHalfWidth(p.featherPx, h, this.maskH));
     gl.uniform1i(c.u.u_hasMask, this.hasMask ? 1 : 0);
     gl.uniform1i(c.u.u_hasBg, this.bgImage ? 1 : 0);
+    gl.uniform1f(c.u.u_mirror, this.mirror ? 1 : 0);
     gl.uniform1i(c.u.u_layer, layer === 'background' ? 1 : layer === 'person' ? 2 : 0);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -398,6 +406,11 @@ export class LensRenderer {
     if (this.contextLost || this.disposed || !pg || !this.paintImage || opacity <= 0) return false;
     if (!landmarksToClip(landmarks, this.paintPos)) return false;
     const gl = this.gl;
+    if (this.paintUvMirror !== this.mirror) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, pg.uv);
+      gl.bufferData(gl.ARRAY_BUFFER, meshUvs(this.mirror), gl.STATIC_DRAW);
+      this.paintUvMirror = this.mirror;
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.disable(gl.BLEND);
@@ -428,18 +441,23 @@ export class LensRenderer {
     e.preventDefault(); // required, otherwise the browser never fires `webglcontextrestored`
     this.contextLost = true;
     this.prepared = false;
+    this.hasMask = false;
+    // Every GL object died with the context. Drop the handles so nothing touches them (the images are kept to re-upload).
+    this.smooth = this.ink = null;
+    this.paintGl = null;
     this.onContextChange?.();
   };
 
   private readonly handleRestored = (): void => {
     try {
-      // Every GL object died with the old context.
+      // Rebuild everything: programs, buffers, textures, render targets (made on the next prepare) and the paint.
       this.smooth = this.ink = null;
+      this.paintGl = null;
       this.hasMask = false;
+      this.prepared = false;
       this.initGl();
       this.contextLost = false;
       if (this.bgImage) this.uploadBackground();
-      this.paintGl = null;
       if (this.paintImage) this.setPaint(this.paintImage);
     } catch (err) {
       this.restoreFailed = true;
@@ -450,11 +468,11 @@ export class LensRenderer {
 
   private initGl(): void {
     const gl = this.gl;
-    this.smoothP = this.link(SMOOTH_FRAG, ['u_video', 'u_texel', 'u_radius']);
+    this.smoothP = this.link(SMOOTH_FRAG, ['u_video', 'u_texel', 'u_radius', 'u_mirror']);
     this.inkP = this.link(INK_FRAG, ['u_smooth', 'u_texel', 'u_threshold', 'u_gain', 'u_sharpness']);
     this.composeP = this.link(COMPOSE_FRAG, [
       'u_smooth', 'u_ink', 'u_mask', 'u_bg', 'u_bgFit', 'u_size', 'u_levels', 'u_saturation',
-      'u_inkStrength', 'u_grain', 'u_feather', 'u_hasMask', 'u_hasBg', 'u_layer',
+      'u_inkStrength', 'u_grain', 'u_feather', 'u_hasMask', 'u_hasBg', 'u_layer', 'u_mirror',
     ]);
     // One oversized triangle covers the screen.
     this.vao = gl.createVertexArray();
@@ -491,7 +509,8 @@ export class LensRenderer {
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, uv);
-    gl.bufferData(gl.ARRAY_BUFFER, meshUvs(true), gl.STATIC_DRAW); // the lens shows a mirrored camera image
+    gl.bufferData(gl.ARRAY_BUFFER, meshUvs(this.mirror), gl.STATIC_DRAW); // flipped when the lens shows a mirrored image
+    this.paintUvMirror = this.mirror;
     const aUv = gl.getAttribLocation(prog.prog, 'a_uv');
     gl.enableVertexAttribArray(aUv);
     gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, 0, 0);

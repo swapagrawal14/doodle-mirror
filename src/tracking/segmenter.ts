@@ -37,7 +37,10 @@ export class Segmenter {
     CONFIG.LENS_FPS_EMA,
     CONFIG.LENS_GOVERNOR_DWELL_FRAMES,
   );
+  /** Low power mode: run on every 2nd frame at most, even where the governor still says every frame. */
+  forceHalf = false;
   private lastTs = -1;
+  private forcedFrames = 0;
 
   private constructor(
     private readonly seg: ImageSegmenter,
@@ -65,7 +68,8 @@ export class Segmenter {
 
   /** Call once per frame. Returns true when the mask was refreshed. `frameMs` is the time since the last call. */
   update(video: HTMLVideoElement, tsMs: number, frameMs: number): boolean {
-    if (!this.governor.next(frameMs)) return false;
+    const governed = this.governor.next(frameMs); // always called, it keeps the frame rate average
+    if (!(this.forceHalf ? this.forcedFrames++ % 2 === 0 : governed)) return false;
     const ts = tsMs > this.lastTs ? tsMs : this.lastTs + 1;
     this.lastTs = ts;
     let updated = false;

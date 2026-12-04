@@ -23,7 +23,7 @@ import { FeatureExtractor } from './tracking/features';
 import { CONFIG } from './config';
 import { Tracker } from './tracking/tracker';
 import type { TrackingResult } from './tracking/types';
-import { CameraFailure, onVideoFrames, startCamera, startVideoFile } from './ui/camera';
+import { CameraFailure, listCameraIds, onVideoFrames, startCamera, startVideoFile } from './ui/camera';
 import { createControlBar } from './ui/controls';
 import { createDebugOverlay } from './ui/debug';
 import { createAirControls } from './ui/air-controls';
@@ -56,15 +56,17 @@ import { createVoiceControls } from './ui/voice-controls';
 import { Recorder, pickRecordSource, type AppMode } from './record/recorder';
 import { computeLayout } from './render/layout';
 import { createStartScreen } from './ui/start-screen';
+import { LowPower } from './tracking/low-power';
+import { cardOpacity, motionPolicy } from './util/motion';
+import { cameraMessage, canRetry } from './camera/errors';
+import { canSwitchCamera, shouldMirror, toggleFacing, type Facing } from './camera/facing';
+import { createCameraSwitch, createLowPowerControls } from './ui/polish-controls';
+import { registerServiceWorker } from './pwa/register';
 
 const MANIFEST_URL = `${import.meta.env.BASE_URL}assets/manifest.json`;
 
-const DENIED_MESSAGE =
-  'The camera is blocked. Click the camera icon in your address bar, choose Allow, then press Start mirror again.';
-const VIDEO_FAILED_MESSAGE = 'That video could not be played. Try another file, or use the camera.';
-const UNAVAILABLE_MESSAGE = 'No camera found. Plug one in and try again, or enjoy the doodle idling here.';
-
 async function boot(): Promise<void> {
+  registerServiceWorker();
   const app = document.getElementById('app');
   if (!app) throw new Error('#app is missing');
 
@@ -128,6 +130,10 @@ async function boot(): Promise<void> {
   const personLayer = document.createElement('canvas');
   const personCtx = personLayer.getContext('2d');
   if (!personCtx) throw new Error('Canvas 2D is not available in this browser');
+  /** Low power: the last face paint frame, redrawn on the frames where the paint is skipped. */
+  const paintCache = document.createElement('canvas');
+  const paintCacheCtx = paintCache.getContext('2d');
+  let paintCacheValid = false;
   /** The lens draws while it exists, its context is alive and the camera has produced a frame. */
   const lensActive = (): boolean => mode === 'lens' && lens !== null && !lens.lost;
   const fitLens = (): void => {
@@ -141,7 +147,9 @@ async function boot(): Promise<void> {
   const rigActive = (): boolean => rig !== null && !rig.lost;
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let policy = motionPolicy(motionQuery.matches);
   const applyMotion = (): void => {
+    policy = motionPolicy(motionQuery.matches);
     background.reduced = motionQuery.matches;
     character.motionScale = motionQuery.matches ? CONFIG.REDUCED_MOTION_FACTOR : 1;
     if (rig) rig.motionScale = character.motionScale;
@@ -205,6 +213,8 @@ async function boot(): Promise<void> {
     addLensSliders(debug, lens.params);
     const l = lens;
     l.onContextChange = () => {
+      lastVideoTime = -1; // after a restore the next video frame must run the smoothing and ink passes again
+      paintCacheValid = false;
       if (l.failed) {
         // The rebuild threw: the lens will not come back this session, so make the puppet the real mode.
         mode = 'puppet';
@@ -692,16 +702,16 @@ async function boot(): Promise<void> {
       pool.setCap(particleCap(segmenter ? segmenter.interval : 1));
       if (accessories.hasFace) {
         const m = accessories.faceMetrics;
-        if (e.blink) {
+        if (e.blink && policy.particles) {
           emitBats(pool, m, Math.random);
           voiceEngine.play('bats');
         }
-        if (e.breath) emitPuff(pool, m, Math.random);
-        if (e.smile) {
+        if (e.breath && policy.particles) emitPuff(pool, m, Math.random);
+        if (e.smile && policy.particles) {
           emitSparkles(pool, m, Math.random);
           voiceEngine.play('sparkle');
         }
-        if (e.brows) bounce.kick();
+        if (e.brows && policy.shake) bounce.kick();
       }
       if (e.wave && lensActive()) void selectSkin(nextCostume(waveOrder(), activeSkin));
     }
@@ -737,8 +747,9 @@ async function boot(): Promise<void> {
         now,
       );
     }
-    const fx = fxOn ? fxSprites : null;
-    const fxLive = fx !== null;
+    const fxReady = fxOn ? fxSprites : null;
+    const fxLive = fxReady !== null;
+    const fx = policy.particles ? fxReady : null; // reduced motion: no particles, the wave trigger still runs
     if (fxLive) stepFx(now);
     l.render('background');
     lensCtx.drawImage(l.canvas, 0, 0);
@@ -767,9 +778,24 @@ async function boot(): Promise<void> {
     }
     // Face paint: over the doodle (and the collar's face redraw), under the other accessories.
     if (paintOn && paintLoaded !== null && tracking && latest?.hasFace) {
-      if (l.renderPaint(latest.face.landmarks, paintOpacity)) lensCtx.drawImage(l.canvas, 0, 0);
-    }
-    const bouncing = fxLive && bounce.active;
+      const low = lowPowerOn && lowPower.active;
+      if (low && !lowPower.paintNow()) {
+        // Low power: this frame reuses the paint of the previous one.
+        if (paintCacheValid) lensCtx.drawImage(paintCache, 0, 0);
+      } else if (l.renderPaint(latest.face.landmarks, paintOpacity)) {
+        lensCtx.drawImage(l.canvas, 0, 0);
+        if (low && paintCacheCtx) {
+          if (paintCache.width !== w || paintCache.height !== h) {
+            paintCache.width = w;
+            paintCache.height = h;
+          }
+          paintCacheCtx.clearRect(0, 0, w, h);
+          paintCacheCtx.drawImage(l.canvas, 0, 0);
+          paintCacheValid = true;
+        }
+      } else paintCacheValid = false;
+    } else paintCacheValid = false;
+    const bouncing = fxLive && policy.shake && bounce.active;
     if (bouncing) bounceShift(bounce.offset, accessories.faceMetrics.faceWidth, accessories.faceMetrics.roll, shift);
     for (const s of accessories.states) {
       if (s.kind === 'collar') continue;
@@ -801,9 +827,13 @@ async function boot(): Promise<void> {
       // A gap longer than 250 ms is a hidden tab or a stall, not a load figure.
       renderMs = lastRafMs > 0 && now - lastRafMs < 250 ? now - lastRafMs : 0;
       lastRafMs = now;
+      if (lowPowerOn) {
+        lowPowerControls?.setActive(lowPower.update(renderMs));
+        if (segmenter) segmenter.forceHalf = lowPower.active;
+      }
       if (boothOn) stepBooth(now);
       showCanvas(true);
-      requestAnimationFrame(render);
+      schedule();
       return;
     }
     lastRafMs = 0;
@@ -816,9 +846,19 @@ async function boot(): Promise<void> {
     if (rig && rigActive()) driveRig(rig, now);
     else character.draw(ctx, now);
     background.drawPoof(ctx, now);
-    requestAnimationFrame(render);
+    schedule();
   };
-  requestAnimationFrame(render);
+  // One pending frame at a time, and none while the tab is hidden (the visibilitychange handler resumes it).
+  let rafPending = false;
+  function schedule(): void {
+    if (rafPending || document.hidden) return;
+    rafPending = true;
+    requestAnimationFrame((t) => {
+      rafPending = false;
+      render(t);
+    });
+  }
+  schedule();
 
   // Runway mode: a 30 second auto show over every costume. Off unless ?runway=1 or the Runway button. Lens mode only.
   const runwayIds = runwayOrder();
@@ -863,7 +903,7 @@ async function boot(): Promise<void> {
         voiceEngine.play('poof');
       } else void selectSkin(id);
     }
-    titleCard.update(f);
+    titleCard.update(f, cardOpacity(f.cardOpacity, policy));
     requestAnimationFrame(runwayTick);
   };
   const startRunway = (): void => {
@@ -888,6 +928,88 @@ async function boot(): Promise<void> {
   };
   const runwayToggle = lens ? createRunwayToggle(controls.element, (on) => (on ? startRunway() : stopRunway(true))) : null;
 
+  // Low power: off unless ?lowpower=1 or the stored toggle says so. It extends the segmentation governor (see the spec).
+  let lowPowerOn = lens !== null && resolveFlag('lowpower', window.location.search, airStorage, false);
+  const lowPower = new LowPower(
+    CONFIG.LOWPOWER_ENTER_FPS,
+    CONFIG.LOWPOWER_EXIT_FPS,
+    CONFIG.LOWPOWER_EMA,
+    CONFIG.LOWPOWER_DWELL_FRAMES,
+  );
+  const lowPowerControls = lens
+    ? createLowPowerControls(
+      controls.element,
+      app,
+      (on) => {
+        lowPowerOn = on;
+        persistFlag('lowpower', on, airStorage);
+        if (!on) {
+          lowPower.resetTiming();
+          if (segmenter) segmenter.forceHalf = false;
+        }
+      },
+      lowPowerOn,
+    )
+    : null;
+
+  // Camera facing: the selfie mirror applies to the front camera and video files only.
+  let facing: Facing = 'user';
+  let cameraDeviceId: string | null = null;
+  let activeTracker: Tracker | null = null;
+  let switching = false;
+  const applyMirror = (): void => {
+    const m = shouldMirror(facing, videoUrl ? 'file' : 'camera');
+    if (lens) lens.mirror = m;
+    if (activeTracker) activeTracker.mirror = m;
+    lastVideoTime = -1;
+  };
+  const cameraSwitch = createCameraSwitch(controls.element, () => void switchCamera());
+  async function switchCamera(): Promise<void> {
+    if (switching || videoUrl) return;
+    switching = true;
+    cameraSwitch.setBusy(true);
+    const previous = facing;
+    try {
+      const info = await startCamera(video, { facing: toggleFacing(facing) }, cameraDeviceId);
+      facing = info.facing;
+      cameraDeviceId = info.deviceId;
+    } catch (err) {
+      console.warn('Camera switch failed', err);
+      controls.notify('Could not switch the camera.');
+      try {
+        const info = await startCamera(video, { facing: previous });
+        facing = info.facing;
+        cameraDeviceId = info.deviceId;
+      } catch (again) {
+        console.warn('Could not restore the previous camera', again);
+      }
+    }
+    cameraSwitch.setFacing(facing);
+    lens?.setMask(null, 0, 0); // the old mask belongs to the other camera
+    lowPower.resetTiming();
+    applyMirror();
+    switching = false;
+    cameraSwitch.setBusy(false);
+  }
+
+  // A hidden tab pauses the loops and the tracking work, and resumes cleanly when it is shown again.
+  let hiddenTab = document.hidden;
+  document.addEventListener('visibilitychange', () => {
+    hiddenTab = document.hidden;
+    if (hiddenTab) {
+      stopRunway(true);
+      if (isBusy(boothState)) endBooth();
+      if (videoUrl) video.pause();
+      return;
+    }
+    lastRafMs = 0;
+    renderMs = 0;
+    lastFxMs = 0;
+    lowPower.resetTiming();
+    if (videoUrl && tracking) void video.play().catch(() => undefined);
+    schedule();
+  });
+
   // Video source: ?src= (same origin only) or the "Use a video file" button replaces the camera.
   const srcParamPresent = new URLSearchParams(window.location.search).has('src');
   let videoUrl: string | null = resolveSrcParam(window.location.search, window.location.origin, import.meta.env.BASE_URL);
@@ -903,14 +1025,23 @@ async function boot(): Promise<void> {
   const begin = async (): Promise<void> => {
     start.showLoading();
     try {
-      const [tracker, seg] = await Promise.all([
+      const [tracker, seg, cam] = await Promise.all([
         Tracker.create(),
         lens ? Segmenter.create().catch((err: unknown) => (console.warn('Segmenter unavailable', err), null)) : Promise.resolve(null),
-        videoUrl ? startVideoFile(video, videoUrl) : startCamera(video),
-      ]).then(([t, sg]) => [t, sg] as const);
+        videoUrl ? startVideoFile(video, videoUrl).then(() => null) : startCamera(video, { facing }),
+      ]);
       segmenter = seg;
+      activeTracker = tracker;
+      if (cam) {
+        facing = cam.facing;
+        cameraDeviceId = cam.deviceId;
+        cameraSwitch.setFacing(facing);
+        void listCameraIds().then((ids) => cameraSwitch.setVisible(canSwitchCamera(ids.length, false)));
+      }
+      applyMirror();
       if (lens && !seg) controls.notify('Background cut-out unavailable: showing the whole frame.');
       onVideoFrames(video, (now) => {
+        if (hiddenTab) return; // no tracking work while the tab is hidden
         const result = tracker.detect(video, now);
         aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
         latest = result;
@@ -952,7 +1083,12 @@ async function boot(): Promise<void> {
     } catch (err) {
       console.error(err);
       if (err instanceof CameraFailure) {
-        start.showMessage(videoUrl ? VIDEO_FAILED_MESSAGE : err.kind === 'denied' ? DENIED_MESSAGE : UNAVAILABLE_MESSAGE);
+        start.showMessage(cameraMessage(err.kind, videoUrl !== null), canRetry(err.kind));
+        // A video that would not play must not block the camera on the next try.
+        if (videoUrl) {
+          if (videoUrl.startsWith('blob:')) URL.revokeObjectURL(videoUrl);
+          videoUrl = null;
+        }
       } else {
         start.showMessage('Tracking unavailable. The doodle will keep idling.');
       }

@@ -370,6 +370,25 @@ export const CONFIG = {
   RUNWAY_CARD_FADE_S: 0.4,
   /** Video file source: longest ?src= value accepted, in characters. */
   SRC_MAX_LENGTH: 512,
+  // Polish: low-power mode, camera switch, offline cache (spec: .kiro/specs/polish)
+  /**
+   * Low-power mode (off unless ?lowpower=1 or its toggle). It extends the segmentation governor: the governor works at
+   * LENS_MIN_FPS (24) and LENS_RECOVER_FPS (45) for segmentation and the shader pass scale; low power enters under
+   * LOWPOWER_ENTER_FPS and adds paint on every 2nd frame, a forced 2nd frame segmentation and a badge.
+   */
+  LOWPOWER_ENTER_FPS: 20,
+  /** Low power ends only above this frame rate (hysteresis, so 20 to 26 fps keeps the current state). */
+  LOWPOWER_EXIT_FPS: 26,
+  /** Smoothing of the low power frame time average (0..1, higher reacts faster). */
+  LOWPOWER_EMA: 0.1,
+  /** Minimum frames between low power changes. */
+  LOWPOWER_DWELL_FRAMES: 90,
+  /** Service worker cache name prefix. The build appends a content version, so old caches are deleted on activate. */
+  SW_CACHE_PREFIX: 'doodle-mirror-',
+  /** Fade duration of the skin swap poof when prefers-reduced-motion is set, ms (the normal fog burst is POOF_MS). */
+  POOF_REDUCED_MS: 250,
+  /** Peak opacity of the reduced-motion poof fade. */
+  POOF_REDUCED_ALPHA: 0.5,
 } as const;
 
 export type Config = typeof CONFIG;

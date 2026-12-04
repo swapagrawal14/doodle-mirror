@@ -58,6 +58,9 @@ export class Tracker {
   private lastTs = -1;
   private handResult: HandLandmarkerResult | null = null;
 
+  /** Selfie mirror on the landmarks (front camera and video files). False for the back camera. */
+  mirror = true;
+
   private constructor(
     private readonly lm: Landmarkers,
     readonly delegate: Delegate,
@@ -90,13 +93,13 @@ export class Tracker {
     const pose: PoseLandmarkerResult = this.lm.pose.detectForVideo(video, ts);
     const poseLms = pose.landmarks[0];
     r.hasPose = poseLms !== undefined;
-    if (poseLms) copyMirrored(poseLms, r.pose);
+    if (poseLms) copyMirrored(poseLms, r.pose, this.mirror);
 
     const face: FaceLandmarkerResult = this.lm.face.detectForVideo(video, ts);
     const faceLms = face.faceLandmarks[0];
     r.hasFace = faceLms !== undefined;
     if (faceLms) {
-      copyMirrored(faceLms, r.face.landmarks);
+      copyMirrored(faceLms, r.face.landmarks, this.mirror);
       const cats = face.faceBlendshapes[0]?.categories;
       if (cats) for (const c of cats) r.face.blendshapes.set(c.categoryName, c.score);
     }
@@ -107,7 +110,7 @@ export class Tracker {
     this.frame++;
     const hands = this.handResult?.landmarks ?? [];
     r.handCount = Math.min(hands.length, r.hands.length);
-    for (let i = 0; i < r.handCount; i++) copyMirrored(hands[i], r.hands[i].landmarks);
+    for (let i = 0; i < r.handCount; i++) copyMirrored(hands[i], r.hands[i].landmarks, this.mirror);
     return r;
   }
 

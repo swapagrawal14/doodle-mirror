@@ -21,7 +21,7 @@ export function createRunwayToggle(bar: HTMLElement, onToggle: (on: boolean) => 
 }
 
 /** DOM title card over the stage (not drawn on the lens canvas, so it never reaches a recording). */
-export function createTitleCard(parent: HTMLElement): { update(f: RunwayFrame): void; hide(): void } {
+export function createTitleCard(parent: HTMLElement): { update(f: RunwayFrame, opacity: number): void; hide(): void } {
   const root = document.createElement('div');
   root.className = 'runway-card';
   root.hidden = true;
@@ -37,7 +37,7 @@ export function createTitleCard(parent: HTMLElement): { update(f: RunwayFrame): 
   parent.appendChild(root);
   let shown = -1;
   return {
-    update(f) {
+    update(f, opacity) {
       if (f.index !== shown) {
         shown = f.index;
         counter.textContent = f.counter;
@@ -45,7 +45,7 @@ export function createTitleCard(parent: HTMLElement): { update(f: RunwayFrame): 
         tagline.textContent = f.tagline;
       }
       root.hidden = false;
-      root.style.opacity = String(f.cardOpacity);
+      root.style.opacity = String(opacity);
     },
     hide() {
       shown = -1;

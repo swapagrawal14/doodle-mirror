@@ -372,3 +372,43 @@ body {
   gap: 0.5rem;
   margin-top: 1rem;
 }
+
+/* Low power badge (top left, over the stage) */
+.low-power-badge {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.6rem;
+  margin: 0;
+  padding: 0.15rem 0.6rem;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.low-power-badge[hidden] {
+  display: none;
+}
+
+.chip:focus-visible,
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--yellow);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+  .runway-card {
+    transition: none !important;
+    animation: none !important;
+  }
+}

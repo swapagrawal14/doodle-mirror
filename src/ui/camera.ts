@@ -1,28 +1,73 @@
-export type CameraError = 'denied' | 'unavailable';
+import { classifyCameraError, type CameraErrorKind } from '../camera/errors';
+import { nextDeviceId, resolveFacing, videoConstraints, type CameraRequest, type Facing } from '../camera/facing';
 
 export class CameraFailure extends Error {
-  constructor(readonly kind: CameraError) {
+  constructor(readonly kind: CameraErrorKind) {
     super(kind);
   }
 }
 
-/** Requests the front camera (640x480 ideal) and attaches it to a hidden video element. */
-export async function startCamera(video: HTMLVideoElement): Promise<void> {
-  if (!navigator.mediaDevices?.getUserMedia) throw new CameraFailure('unavailable');
-  let stream: MediaStream;
+export interface CameraInfo {
+  /** The camera that is running, from the track settings (or the request when the browser does not say). */
+  facing: Facing;
+  deviceId: string | null;
+}
+
+function stopStream(video: HTMLVideoElement): void {
+  const old = video.srcObject;
+  if (old instanceof MediaStream) for (const t of old.getTracks()) t.stop();
+  video.srcObject = null;
+  video.removeAttribute('src'); // a video file may have been playing
+  video.loop = false;
+}
+
+async function openStream(req: CameraRequest): Promise<MediaStream> {
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: false,
-    });
+    return await navigator.mediaDevices.getUserMedia({ video: videoConstraints(req), audio: false });
   } catch (err) {
     const name = err instanceof DOMException ? err.name : '';
-    throw new CameraFailure(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'unavailable');
+    throw new CameraFailure(classifyCameraError(name, window.isSecureContext));
+  }
+}
+
+/** Ids of the cameras the browser lists (labels and ids are only filled in after permission was given). */
+export async function listCameraIds(): Promise<string[]> {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices.filter((d) => d.kind === 'videoinput' && d.deviceId).map((d) => d.deviceId);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Starts a camera (640x480 ideal) on a hidden video element, stopping any stream already on it. `req.facing` asks for the
+ * front or back camera; `req.deviceId` picks an exact one. When the other facing mode comes back as the same device
+ * (browsers that ignore facingMode), `avoidDeviceId` makes it cycle to the next camera instead.
+ */
+export async function startCamera(
+  video: HTMLVideoElement,
+  req: CameraRequest = { facing: 'user' },
+  avoidDeviceId: string | null = null,
+): Promise<CameraInfo> {
+  if (!navigator.mediaDevices?.getUserMedia) throw new CameraFailure(window.isSecureContext ? 'unavailable' : 'insecure');
+  stopStream(video);
+  let stream = await openStream(req);
+  let track = stream.getVideoTracks()[0];
+  if (avoidDeviceId && track?.getSettings().deviceId === avoidDeviceId) {
+    const next = nextDeviceId(await listCameraIds(), avoidDeviceId);
+    if (next && next !== avoidDeviceId) {
+      for (const t of stream.getTracks()) t.stop();
+      stream = await openStream({ facing: req.facing, deviceId: next });
+      track = stream.getVideoTracks()[0];
+    }
   }
   video.srcObject = stream;
   video.muted = true;
   video.playsInline = true;
   await video.play();
+  const settings = track?.getSettings() ?? {};
+  return { facing: resolveFacing(settings.facingMode, req.facing), deviceId: settings.deviceId ?? null };
 }
 
 /**
