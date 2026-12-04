@@ -3,7 +3,7 @@
 Eight tasks, in order. Each one ends with `npm run lint` and `npm test` passing (the lint-and-test hook runs them) and a commit.
 Scope cuts for the deadline are listed at the bottom; do not build them unless every task below is done.
 
-- [ ] 1. Scaffold, config and manifest
+- [x] 1. Scaffold, config and manifest
   - `npm create vite@latest . -- --template vanilla-ts` (keep `assets/`, `.kiro/`, README, LICENSE), strict `tsconfig.json`, folders from `structure.md`
   - ESLint flat config (typescript-eslint) + Vitest; scripts `dev`, `build`, `preview`, `lint`, `test`, `fetch-models`; serve `assets/` so `/assets/manifest.json` resolves in dev and build
   - `src/config.ts` with every tunable number (hysteresis, idle threshold, EAR and viseme thresholds, transition mode default `cut`, breathing/sway amplitudes)
