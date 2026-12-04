@@ -1,10 +1,25 @@
 import { SKIN_IDS, type Manifest, type SkinId } from '../assets/manifest';
 
+export interface ControlHandlers {
+  onSkin(id: SkinId): void;
+  onRecordToggle(): void;
+  onPipToggle(): void;
+  onDebugToggle(): void;
+}
+
 export interface ControlBar {
   element: HTMLElement;
   show(): void;
   /** Marks the active skin chip. */
   setSkin(id: SkinId): void;
+  setPip(on: boolean): void;
+  /** remainingS is the countdown while recording. */
+  setRecording(active: boolean, remainingS?: number): void;
+  setRecordAvailable(available: boolean): void;
+  /** Polite status message (for example "No microphone: recording without sound"). */
+  notify(text: string): void;
+  /** Shows a download link for a finished clip. */
+  offerDownload(blob: Blob, filename: string): void;
 }
 
 /** Skin ids in the manifest, in the fixed order used for keys 1 to 3. */
@@ -18,7 +33,38 @@ export function skinForKey(key: string, skins: readonly SkinId[]): SkinId | null
   return skins[Number(key) - 1] ?? null;
 }
 
-export function createControlBar(parent: HTMLElement, manifest: Manifest, onSkin: (id: SkinId) => void): ControlBar {
+export type Shortcut = 'record' | 'pip' | 'debug';
+
+/** R records, C shows the camera, D toggles debug. Case-insensitive. */
+export function shortcutForKey(key: string): Shortcut | null {
+  switch (key.toLowerCase()) {
+    case 'r':
+      return 'record';
+    case 'c':
+      return 'pip';
+    case 'd':
+      return 'debug';
+    default:
+      return null;
+  }
+}
+
+export function formatCountdown(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `0:${String(s).padStart(2, '0')}`;
+}
+
+function button(className: string, text: string, label: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = className;
+  b.textContent = text;
+  b.setAttribute('aria-label', label);
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+export function createControlBar(parent: HTMLElement, manifest: Manifest, h: ControlHandlers): ControlBar {
   const bar = document.createElement('div');
   bar.className = 'control-bar';
   bar.hidden = true;
@@ -32,26 +78,45 @@ export function createControlBar(parent: HTMLElement, manifest: Manifest, onSkin
   const skins = skinsInOrder(manifest);
   const chips = new Map<SkinId, HTMLButtonElement>();
   skins.forEach((id, i) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'chip';
-    b.textContent = manifest.skins[id].label;
-    b.title = `${manifest.skins[id].label} (key ${i + 1})`;
-    b.setAttribute('aria-label', `Costume: ${manifest.skins[id].label}`);
+    const label = manifest.skins[id].label;
+    const b = button('chip', label, `Costume: ${label}`, () => h.onSkin(id));
+    b.title = `${label} (key ${i + 1})`;
     b.setAttribute('aria-pressed', 'false');
-    b.addEventListener('click', () => onSkin(id));
     group.appendChild(b);
     chips.set(id, b);
   });
-  bar.appendChild(group);
+
+  const record = button('chip record', 'Record', 'Record a 30 second clip', h.onRecordToggle);
+  record.title = 'Record (R)';
+  record.setAttribute('aria-pressed', 'false');
+  const pip = button('chip', 'Camera', 'Show camera picture-in-picture', h.onPipToggle);
+  pip.title = 'Show camera (C)';
+  pip.setAttribute('aria-pressed', 'false');
+
+  const status = document.createElement('p');
+  status.className = 'bar-status';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+
+  const link = document.createElement('a');
+  link.className = 'chip download';
+  link.textContent = 'Save clip';
+  link.hidden = true;
+  let objectUrl: string | null = null;
+
+  bar.append(group, record, pip, link, status);
   parent.appendChild(bar);
 
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const target = e.target;
     if (target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-    const id = skinForKey(e.key, skins);
-    if (id) onSkin(id);
+    const skin = skinForKey(e.key, skins);
+    if (skin) return h.onSkin(skin);
+    const shortcut = shortcutForKey(e.key);
+    if (shortcut === 'record' && !record.hidden) h.onRecordToggle();
+    else if (shortcut === 'pip') h.onPipToggle();
+    else if (shortcut === 'debug') h.onDebugToggle();
   });
 
   return {
@@ -61,6 +126,29 @@ export function createControlBar(parent: HTMLElement, manifest: Manifest, onSkin
     },
     setSkin(id) {
       for (const [chipId, b] of chips) b.setAttribute('aria-pressed', String(chipId === id));
+    },
+    setPip(on) {
+      pip.setAttribute('aria-pressed', String(on));
+    },
+    setRecording(active, remainingS = 0) {
+      record.setAttribute('aria-pressed', String(active));
+      record.textContent = active ? `Stop ${formatCountdown(remainingS)}` : 'Record';
+      record.setAttribute('aria-label', active ? 'Stop recording' : 'Record a 30 second clip');
+      if (active) link.hidden = true;
+    },
+    setRecordAvailable(available) {
+      record.hidden = !available;
+    },
+    notify(text) {
+      status.textContent = text;
+    },
+    offerDownload(blob, filename) {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = URL.createObjectURL(blob);
+      link.href = objectUrl;
+      link.download = filename;
+      link.hidden = false;
+      link.setAttribute('aria-label', `Save clip ${filename}`);
     },
   };
 }

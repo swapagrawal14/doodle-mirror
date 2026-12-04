@@ -39,7 +39,7 @@ Scope cuts for the deadline are listed at the bottom; do not build them unless e
   - Background plate + parallax fog, bats, candle flicker, moon glow; seeded; reduced-motion support
   - _Requirements: 8.1, 8.2, 8.4, 9.1, 9.2, 9.3_
 
-- [ ] 7. Controls, record and debug
+- [x] 7. Controls, record and debug
   - Control bar (skin, Record, camera PiP), keyboard shortcuts, ARIA labels, focus styles
   - `record/recorder.ts`: `canvas.captureStream(30)` + mic audio, mime fallback, 30 s cap, countdown, download
   - `D` debug overlay: landmarks, pose scores, current pose, EAR, viseme

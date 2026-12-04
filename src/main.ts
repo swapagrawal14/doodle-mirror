@@ -13,6 +13,8 @@ import { CONFIG } from './config';
 import { Tracker } from './tracking/tracker';
 import { CameraFailure, onVideoFrames, startCamera } from './ui/camera';
 import { createControlBar } from './ui/controls';
+import { createDebugOverlay } from './ui/debug';
+import { Recorder } from './record/recorder';
 import { computeLayout } from './render/layout';
 import { createStartScreen } from './ui/start-screen';
 
@@ -49,8 +51,49 @@ async function boot(): Promise<void> {
   const layout = computeLayout(manifest.canvas);
   let activeSkin: SkinId = 'default';
   let swapToken = 0;
-  const controls = createControlBar(app, manifest, (id) => void selectSkin(id));
+  const video = document.createElement('video');
+  video.className = 'camera-feed';
+  video.setAttribute('aria-label', 'Your camera');
+  app.appendChild(video);
+  const debug = createDebugOverlay(app, stage.canvas);
+  const recorder = new Recorder(stage.canvas);
+  let pipOn = false;
+  const toggleRecord = async (): Promise<void> => {
+    if (recorder.recording) {
+      recorder.stop();
+      return;
+    }
+    try {
+      const { audio } = await recorder.start(
+        (left) => controls.setRecording(true, left),
+        (clip) => {
+          controls.setRecording(false);
+          controls.offerDownload(clip.blob, clip.filename);
+          controls.notify(clip.hasAudio ? 'Clip ready.' : 'Clip ready (no microphone, so no sound).');
+        },
+      );
+      controls.notify(audio ? '' : 'Microphone blocked: recording without sound.');
+    } catch (err) {
+      console.warn(err);
+      controls.setRecording(false);
+      controls.notify('Recording is not available right now.');
+    }
+  };
+  const controls = createControlBar(app, manifest, {
+    onSkin: (id) => void selectSkin(id),
+    onRecordToggle: () => void toggleRecord(),
+    onPipToggle: () => {
+      pipOn = !pipOn;
+      video.classList.toggle('pip', pipOn);
+      controls.setPip(pipOn);
+    },
+    onDebugToggle: () => debug.toggle(),
+  });
   controls.setSkin(activeSkin);
+  if (!Recorder.isSupported()) {
+    controls.setRecordAvailable(false);
+    controls.notify('This browser cannot record clips. Try Chrome, Edge or Firefox.');
+  }
   const selectSkin = async (id: SkinId): Promise<void> => {
     if (id === activeSkin) return;
     const token = ++swapToken;
@@ -90,11 +133,6 @@ async function boot(): Promise<void> {
   requestAnimationFrame(render);
 
   const start = createStartScreen(app);
-  const video = document.createElement('video');
-  video.className = 'camera-feed';
-  video.hidden = true;
-  app.appendChild(video);
-
   const extractor = new FeatureExtractor();
   const scores = createScores();
   const hysteresis = new Hysteresis();
@@ -115,6 +153,15 @@ async function boot(): Promise<void> {
           visemes.update(face ? face.blendshapes : null),
           face !== null,
         );
+        debug.update({
+          result,
+          scores,
+          pose,
+          ear: eyes.ear,
+          viseme: visemes.current,
+          aspect,
+          delegate: tracker.delegate,
+        });
       });
       tracking = true;
       controls.show();
