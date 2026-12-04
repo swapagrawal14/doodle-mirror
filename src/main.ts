@@ -11,7 +11,8 @@ import { RigRenderer } from './render/rig';
 import { RigSolver } from './rig/solver';
 import { mouthShape, eyeStatesFromBlendshapes } from './rig/face';
 import { ema } from './util/math';
-import { createStage, fitAspect } from './render/stage';
+import { createStage } from './render/stage';
+import { DOCK_DEFAULT_PX, fitAspectAboveDock, reservedDockHeight } from './ui/layout';
 import { inkWidthCanvasPx, outputSize } from './render/lens-math';
 import { FaceInk } from './lens/face-ink';
 import { drawFaceInk } from './render/face-ink-draw';
@@ -146,9 +147,15 @@ async function boot(): Promise<void> {
   let paintCacheValid = false;
   /** The lens draws while it exists, its context is alive and the camera has produced a frame. */
   const lensActive = (): boolean => mode === 'lens' && lens !== null && !lens.lost;
+  /** Height reserved for the bottom dock: measured once shown (capped at 22% of the viewport), a default until then. */
+  const dockPx = (): number => {
+    const measured = controls.element.hidden ? DOCK_DEFAULT_PX : controls.element.offsetHeight || DOCK_DEFAULT_PX;
+    return reservedDockHeight(measured, window.innerHeight);
+  };
   const fitLens = (): void => {
+    app.style.setProperty('--dock-h', `${dockPx()}px`);
     const aspect = video.videoWidth > 0 && video.videoHeight > 0 ? video.videoWidth / video.videoHeight : lensOut.width / lensOut.height;
-    const { w, h } = fitAspect(aspect, window.innerWidth, window.innerHeight);
+    const { w, h } = fitAspectAboveDock(aspect, window.innerWidth, window.innerHeight, dockPx());
     lensOut.style.width = `${w}px`;
     lensOut.style.height = `${h}px`;
   };
@@ -162,7 +169,7 @@ async function boot(): Promise<void> {
     const vw = video.videoWidth;
     const vh = video.videoHeight;
     if (!(vw > 0) || !(vh > 0)) return;
-    const css = fitAspect(vw / vh, window.innerWidth, window.innerHeight);
+    const css = fitAspectAboveDock(vw / vh, window.innerWidth, window.innerHeight, dockPx());
     const dpr = window.devicePixelRatio || 1;
     const scale = resGovernor.scale;
     if (css.w === sizeKeyW && css.h === sizeKeyH && dpr === sizeKeyDpr && scale === sizeKeyScale) return;
@@ -229,7 +236,7 @@ async function boot(): Promise<void> {
     } catch (err) {
       console.warn(err);
       controls.setRecording(false);
-      controls.notify('Recording is not available right now.');
+      controls.notify('Recording is not available right now.', true);
     }
   };
   const controls = createControlBar(app, manifest, {
@@ -243,6 +250,8 @@ async function boot(): Promise<void> {
     onDebugToggle: () => debug.toggle(),
     onPuppetToggle: () => setMode(mode === 'lens' ? 'puppet' : 'lens'),
   });
+  // Chips appearing or wrapping change the dock height: refit so the canvas never sits under it.
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => fitLens()).observe(controls.element);
   if (lens) {
     addLensSliders(debug, lens.params);
     const l = lens;
@@ -253,10 +262,10 @@ async function boot(): Promise<void> {
         // The rebuild threw: the lens will not come back this session, so make the puppet the real mode.
         mode = 'puppet';
         controls.setPuppet(true, false);
-        controls.notify('Doodle Lens stopped after a graphics reset. Reload the page to get it back. Showing the puppet.');
+        controls.notify('Doodle Lens stopped after a graphics reset. Reload the page to get it back. Showing the puppet.', true);
       } else if (l.lost) {
         controls.setPuppet(true);
-        controls.notify('Doodle Lens paused: the graphics context was lost. Showing the puppet until it returns.');
+        controls.notify('Doodle Lens paused: the graphics context was lost. Showing the puppet until it returns.', true);
       } else {
         controls.setPuppet(mode === 'puppet');
         controls.notify('');
@@ -507,7 +516,7 @@ async function boot(): Promise<void> {
             navigator
               .share({ files: [r.file], title: CONFIG.BOOTH_CAPTION })
               .catch((err: unknown) => {
-                if (!isShareAbort(err)) controls.notify('Sharing failed. Use Save photo instead.');
+                if (!isShareAbort(err)) controls.notify('Sharing failed. Use Save photo instead.', true);
               });
           },
         },
@@ -570,7 +579,7 @@ async function boot(): Promise<void> {
       })
       .catch((err: unknown) => {
         console.warn(err);
-        controls.notify('Could not make the photo.');
+        controls.notify('Could not make the photo.', true);
       });
   };
   /** Costumes the wave cycles through: the three core ones, plus the extras while they are on. */
@@ -600,7 +609,7 @@ async function boot(): Promise<void> {
   controls.setSkin(activeSkin);
   if (!Recorder.isSupported()) {
     controls.setRecordAvailable(false);
-    controls.notify('This browser cannot record clips. Try Chrome, Edge or Firefox.');
+    controls.notify('This browser cannot record clips. Try Chrome, Edge or Firefox.', true);
   }
   const selectSkin = async (id: CostumeId): Promise<void> => {
     if (lensActive()) {
@@ -1063,14 +1072,14 @@ async function boot(): Promise<void> {
       cameraDeviceId = info.deviceId;
     } catch (err) {
       console.warn('Camera switch failed', err);
-      controls.notify('Could not switch the camera.');
+      controls.notify('Could not switch the camera.', true);
       try {
         const info = await startCamera(video, { facing: previous });
         facing = info.facing;
         cameraDeviceId = info.deviceId;
       } catch (again) {
         console.warn('Could not restore the previous camera', again);
-        controls.notify('Camera lost. Reload the page to start it again.');
+        controls.notify('Camera lost. Reload the page to start it again.', true);
       }
     }
     cameraSwitch.setFacing(facing);
@@ -1130,6 +1139,10 @@ async function boot(): Promise<void> {
         void listCameraIds().then((ids) => cameraSwitch.setVisible(canSwitchCamera(ids.length, false)));
       }
       applyMirror();
+      // Dock and chips are visible as soon as the camera runs, not after the optional models.
+      controls.show();
+      start.hide();
+      fitLens();
       if (lens) {
         void yieldToRender()
           .then(() => Segmenter.create())
@@ -1138,7 +1151,7 @@ async function boot(): Promise<void> {
           })
           .catch((err: unknown) => {
             console.warn('Segmenter unavailable', err);
-            controls.notify('Background cut-out unavailable: showing the whole frame.');
+            controls.notify('Background cut-out unavailable: showing the whole frame.', true);
           });
       }
       const needs = createNeeds();
@@ -1214,8 +1227,6 @@ async function boot(): Promise<void> {
         });
       });
       tracking = true;
-      controls.show();
-      start.hide();
       if (flagFromSearch(window.location.search, 'runway') === true) startRunway();
     } catch (err) {
       console.error(err);
