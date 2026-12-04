@@ -58,7 +58,7 @@ Everything below was built and unit tested in a sandbox without a camera, microp
   - Skin smoothing on real skin (strength `CLEAN_SKIN_SMOOTH`, whether eyes, brows and lips stay sharp).
   - The per-costume LUT colours and the bloom and vignette amounts.
   - Face paint soft light blend on real faces, and the UV mapping seen through `?uvdebug=1`.
-  - 3D occluder depth with yaw: it is a Canvas2D redraw of the face oval plus a head proxy ellipse (skull and hair) and a brim split, not a WebGL depth pass or mesh z, so large yaw and tilt may show seams. The proxy size (`OCCLUDE_CRANIUM_*`) is untested on real heads.
+  - 3D head accessories: the WebGL2 depth pass (`render/head-3d.ts`, maths in `lens/head-3d-math.ts`) has never run on a GPU or a camera. Untested on device: the matrix axis signs and mirror handling (`axesFromMatrix`), the landmark z scale (`HEAD3D_Z_SCALE`), the cranium ring size and depth (`HEAD3D_RING_*`), the depth bias per kind (`HEAD3D_BIAS*`, hoods cover the face), sprite texture upload and premultiplied alpha, and the context loss fallback. The depth comparison, the quad placement and the landmark to depth mapping are unit tested only. The Canvas2D occluder (face oval, head proxy ellipse `OCCLUDE_CRANIUM_*`, brim split) is the fallback when WebGL2 setup fails, on context loss and in low power, and is also untested on real heads.
   - Mask clip of the collar and ribcage on hair and arms (one person mask: an arm in front of the torso is not separated).
   - 30 fps on a mid-range Android phone with the new schedule. A target, not a measurement.
 - Frame rate: 24+ fps on a mid-range Android phone at 720p is not measured for Air doodle, Face paint, More costumes, Spooky fx or the Photo booth. This is why they are off by default.

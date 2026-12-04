@@ -381,6 +381,14 @@ export const CONFIG = {
   OCCLUDE_CRANIUM_RISE: 0.2,
   OCCLUDE_CRANIUM_RX: 0.62,
   OCCLUDE_CRANIUM_RY: 0.8,
+  /** 3D head accessories (WebGL2 depth test against the face mesh). Depth in lens px = landmark z * image width * Z_SCALE. Not device tested. */
+  HEAD3D_Z_SCALE: 1,
+  /** Cranium extension ring behind the face oval: growth of the ring (fraction of the oval radius) and its depth behind the oval (face widths). */
+  HEAD3D_RING_GROW: 0.3,
+  HEAD3D_RING_BACK: 0.3,
+  /** Sprites are pulled toward the camera by this many face widths so the front of a piece wins the depth test against the mesh. Hoods cover the face, so they get more. */
+  HEAD3D_BIAS: 0.05,
+  HEAD3D_BIAS_HOOD: 0.6,
   /** Landmark fallback: nose tip height between the eye line (0) and the chin (1) when the head is level. Not device tested. */
   HEAD_PITCH_NEUTRAL_T: 0.45,
   /** Landmark fallback: radians of pitch per unit of nose height change (fraction of eye line to chin). */

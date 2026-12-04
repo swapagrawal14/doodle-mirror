@@ -11,7 +11,7 @@ const OFFSETS: ReadonlyArray<readonly [number, number]> = [
 ];
 
 /** An item image with a slight ink outline baked in, drawn once at load so the frame loop only blits. */
-interface Sprite {
+export interface Sprite {
   canvas: HTMLCanvasElement;
   /** Padding added around the image for the outline, in sprite px. */
   pad: number;
@@ -74,6 +74,11 @@ export class Costumes {
         this.sprites.set(id, buildSprite(img, item));
       }),
     );
+  }
+
+  /** The outlined sprite of an item id, or undefined while it is not loaded (the 3D head pass uploads it as a texture). */
+  spriteOf(id: string): Sprite | undefined {
+    return this.sprites.get(id);
   }
 
   /** Draws one smoothed item. Allocation free. */
