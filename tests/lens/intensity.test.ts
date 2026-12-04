@@ -7,16 +7,18 @@ function store(initial: Record<string, string> = {}) {
 }
 
 describe('intensity', () => {
-  it('parses the three names, any case, and rejects the rest', () => {
+  it('parses the four names, any case, and rejects the rest', () => {
+    expect(parseIntensity('Clean')).toBe('clean');
     expect(parseIntensity('Low')).toBe('low');
     expect(parseIntensity(' medium ')).toBe('medium');
     expect(parseIntensity('STRONG')).toBe('strong');
     expect(parseIntensity('max')).toBeNull();
     expect(parseIntensity(null)).toBeNull();
   });
-  it('defaults to medium', () => {
-    expect(resolveIntensity('', null)).toBe('medium');
-    expect(resolveIntensity('?look=bogus', store())).toBe('medium');
+  it('defaults to clean', () => {
+    expect(resolveIntensity('', null)).toBe('clean');
+    expect(resolveIntensity('?look=bogus', store())).toBe('clean');
+    expect(resolveIntensity('?look=clean', store({ [INTENSITY_KEY]: 'low' }))).toBe('clean');
   });
   it('?look= wins over the stored choice, which wins over the default', () => {
     const s = store({ [INTENSITY_KEY]: 'low' });
@@ -36,15 +38,15 @@ describe('intensity', () => {
       },
     };
     expect(() => persistIntensity('low', broken)).not.toThrow();
-    expect(resolveIntensity('', broken)).toBe('medium');
+    expect(resolveIntensity('', broken)).toBe('clean');
   });
   it('presetFor returns a fresh copy', () => {
     const a = presetFor('strong');
     a.inkPx = 99;
     expect(presetFor('strong').inkPx).not.toBe(99);
   });
-  it('medium is the default look and smooths less than strong', () => {
-    expect(DEFAULT_INTENSITY).toBe('medium');
+  it('clean is the default look; medium still smooths less than strong', () => {
+    expect(DEFAULT_INTENSITY).toBe('clean');
     expect(presetFor('medium').smoothRadius).toBeLessThan(presetFor('strong').smoothRadius);
     expect(presetFor('medium').smoothRadius).toBeLessThan(1.5);
   });

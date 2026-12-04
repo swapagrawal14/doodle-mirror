@@ -2,7 +2,7 @@
 // Each region is a rotated ellipse fitted to a landmark ring, in canvas pixels. Pure, allocation free. The shader reads
 // the result as `u_reg` (see regionRadius and preserveWeight in render/lens-math.ts).
 import { CONFIG } from '../config';
-import { REGION_EYE_L, REGION_EYE_R, REGION_FACE, REGION_FLOATS, REGION_MOUTH, REGION_STRIDE } from '../render/lens-math';
+import { REGION_BROW_L, REGION_BROW_R, REGION_EYE_L, REGION_EYE_R, REGION_FACE, REGION_FLOATS, REGION_LIPS, REGION_MOUTH, REGION_STRIDE } from '../render/lens-math';
 import type { Landmark } from '../tracking/types';
 import { INNER_LIPS_HOLE, LEFT_EYE_HOLE, RIGHT_EYE_HOLE } from './face-mesh';
 
@@ -11,6 +11,11 @@ export const FACE_OVAL: readonly number[] = [
   10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93,
   234, 127, 162, 21, 54, 103, 67, 109,
 ];
+
+/** Eyebrow rings (outer to inner corner first and last) and the outer lip ring, used by the Clean look to keep them sharp. */
+export const BROW_RIGHT: readonly number[] = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46];
+export const BROW_LEFT: readonly number[] = [300, 293, 334, 296, 336, 285, 295, 282, 283, 276];
+export const OUTER_LIPS: readonly number[] = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185];
 
 function fit(lm: readonly Landmark[], ring: readonly number[], a: number, b: number, grow: number, w: number, h: number, out: Float32Array, region: number): void {
   const ax = (lm[b].x - lm[a].x) * w;
@@ -46,7 +51,7 @@ function fit(lm: readonly Landmark[], ring: readonly number[], a: number, b: num
 }
 
 /**
- * Fits the four regions (eye right, eye left, mouth, face oval) for normalised, mirrored landmarks into `out`
+ * Fits the regions (eye right, eye left, mouth, face oval, brow right, brow left, outer lips) for normalised, mirrored landmarks into `out`
  * (REGION_FLOATS). Returns false and writes nothing when the landmark list is too short.
  */
 export function faceRegions(landmarks: readonly Landmark[], w: number, h: number, out: Float32Array): boolean {
@@ -56,5 +61,8 @@ export function faceRegions(landmarks: readonly Landmark[], w: number, h: number
   fit(landmarks, LEFT_EYE_HOLE, 362, 263, CONFIG.LENS_PRESERVE_EYE_GROW, w, h, out, REGION_EYE_L);
   fit(landmarks, INNER_LIPS_HOLE, 78, 308, CONFIG.LENS_PRESERVE_MOUTH_GROW, w, h, out, REGION_MOUTH);
   fit(landmarks, FACE_OVAL, 234, 454, 1, w, h, out, REGION_FACE);
+  fit(landmarks, BROW_RIGHT, 46, 107, CONFIG.CLEAN_BROW_GROW, w, h, out, REGION_BROW_R);
+  fit(landmarks, BROW_LEFT, 276, 336, CONFIG.CLEAN_BROW_GROW, w, h, out, REGION_BROW_L);
+  fit(landmarks, OUTER_LIPS, 61, 291, CONFIG.CLEAN_LIPS_GROW, w, h, out, REGION_LIPS);
   return true;
 }

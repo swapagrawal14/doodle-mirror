@@ -1,22 +1,24 @@
-// Look intensity (low, medium, strong). Pure: the URL param, the stored choice and the presets. No DOM.
+// Look intensity (clean, low, medium, strong). Pure: the URL param, the stored choice and the presets. No DOM.
 import { CONFIG } from '../config';
 import type { FlagStorage } from '../util/flags';
 import type { LensParams } from '../render/lens-math';
 
-export type LensIntensity = 'low' | 'medium' | 'strong';
+export type LensIntensity = 'clean' | 'low' | 'medium' | 'strong';
 
-export const INTENSITIES: readonly LensIntensity[] = ['low', 'medium', 'strong'];
+export const INTENSITIES: readonly LensIntensity[] = ['clean', 'low', 'medium', 'strong'];
+/** The optional cartoon looks (Kuwahara free cel bands plus ink). Clean is the default and has none of that. */
+export const CARTOON_INTENSITIES: readonly LensIntensity[] = ['low', 'medium', 'strong'];
 export const DEFAULT_INTENSITY: LensIntensity = CONFIG.LENS_DEFAULT_LOOK;
 export const INTENSITY_KEY = 'doodle-mirror.lens.look';
 
-/** Parses "low", "medium" or "strong" (any case). Anything else is null. */
+/** Parses "clean", "low", "medium" or "strong" (any case). Anything else is null. */
 export function parseIntensity(raw: string | null | undefined): LensIntensity | null {
   if (raw === null || raw === undefined) return null;
   const v = raw.trim().toLowerCase();
-  return v === 'low' || v === 'medium' || v === 'strong' ? v : null;
+  return v === 'clean' || v === 'low' || v === 'medium' || v === 'strong' ? v : null;
 }
 
-/** `?look=` wins, then the stored choice, then medium. */
+/** `?look=` wins, then the stored choice, then clean. */
 export function resolveIntensity(search: string, storage: FlagStorage | null): LensIntensity {
   const fromUrl = parseIntensity(new URLSearchParams(search).get('look'));
   if (fromUrl) return fromUrl;

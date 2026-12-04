@@ -49,7 +49,11 @@ export function videoConstraints(req: CameraRequest): MediaTrackConstraints {
   return withTarget(req, sizeConstraints(CONFIG.CAMERA_RESOLUTIONS[0]));
 }
 
-/** Constraints to try in order: 1280x720, then 960x540, then 640x480. The deviceId or facingMode is kept on every rung. */
+/**
+ * Constraints to try in order: 1280x720, then 960x540, then 640x480, all ideal. No `min` is set: a minimum is evaluated
+ * against the sensor's native orientation, so on a portrait phone (720x1280) it could fail and silently drop to a lower rung.
+ * The deviceId or facingMode is kept on every rung.
+ */
 export function cameraAttempts(req: CameraRequest): MediaTrackConstraints[] {
   return CONFIG.CAMERA_RESOLUTIONS.map((rung) => withTarget(req, sizeConstraints(rung)));
 }

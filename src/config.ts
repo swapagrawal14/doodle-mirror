@@ -197,18 +197,36 @@ export const CONFIG = {
   /** Smallest band edge half width in luma units, so sensor noise cannot flip flat areas between tones. */
   LENS_BAND_MIN_SOFT: 0.01,
   /** The look used when there is no ?look= and nothing stored. */
-  LENS_DEFAULT_LOOK: 'medium' as 'low' | 'medium' | 'strong',
+  LENS_DEFAULT_LOOK: 'clean' as 'clean' | 'low' | 'medium' | 'strong',
   /** Three looks. Even `low` keeps flat bands and an ink line of at least 2 css px. */
   LENS_INTENSITY_PRESETS: {
-    low: { bands: 4, saturation: 1.25, inkPx: 2, inkStrength: 0.85, wobbleAmpPx: 0.8, grain: 0.1, vignette: 0.25, skinWarm: 0.05, smoothRadius: 0.75 },
-    medium: { bands: 4, saturation: 1.4, inkPx: 3, inkStrength: 0.95, wobbleAmpPx: 1.1, grain: 0.14, vignette: 0.35, skinWarm: 0.07, smoothRadius: 1 },
-    strong: { bands: 3, saturation: 1.55, inkPx: 3.5, inkStrength: 1, wobbleAmpPx: 1.5, grain: 0.18, vignette: 0.45, skinWarm: 0.09, smoothRadius: 1.5 },
+    // Clean: real camera pixels. No bands, no ink, no wobble, no grain; see the CLEAN_* settings for what it adds.
+    clean: { bands: 4, saturation: 1, inkPx: 0, inkStrength: 0, wobbleAmpPx: 0, grain: 0, vignette: 0, skinWarm: 0, smoothRadius: 1, clean: 1 },
+    low: { bands: 4, saturation: 1.25, inkPx: 2, inkStrength: 0.85, wobbleAmpPx: 0.8, grain: 0.1, vignette: 0.25, skinWarm: 0.05, smoothRadius: 0.75, clean: 0 },
+    medium: { bands: 4, saturation: 1.4, inkPx: 3, inkStrength: 0.95, wobbleAmpPx: 1.1, grain: 0.14, vignette: 0.35, skinWarm: 0.07, smoothRadius: 1, clean: 0 },
+    strong: { bands: 3, saturation: 1.55, inkPx: 3.5, inkStrength: 1, wobbleAmpPx: 1.5, grain: 0.18, vignette: 0.45, skinWarm: 0.09, smoothRadius: 1.5, clean: 0 },
   } as Readonly<
     Record<
-      'low' | 'medium' | 'strong',
-      { bands: 3 | 4; saturation: number; inkPx: number; inkStrength: number; wobbleAmpPx: number; grain: number; vignette: number; skinWarm: number; smoothRadius: number }
+      'clean' | 'low' | 'medium' | 'strong',
+      { bands: 3 | 4; saturation: number; inkPx: number; inkStrength: number; wobbleAmpPx: number; grain: number; vignette: number; skinWarm: number; smoothRadius: number; clean: number }
     >
   >,
+  /** Clean look: how much the face oval is blended toward the bilateral base (eyes, brows and lips stay sharp). */
+  CLEAN_SKIN_SMOOTH: 0.55,
+  /** Clean look: eyebrow and outer lip preserve rings grow by this factor, and their soft edge (fraction of the radius). */
+  CLEAN_BROW_GROW: 1.3,
+  CLEAN_LIPS_GROW: 1.12,
+  CLEAN_PRESERVE_FEATHER: 0.3,
+  /** Clean look: corner darkening (0..1) and where it starts and ends (0 centre, 1 corner). */
+  CLEAN_VIGNETTE: 0.2,
+  CLEAN_VIGNETTE_START: 0.55,
+  CLEAN_VIGNETTE_END: 1.05,
+  /** Clean look bloom: strength, luma threshold and tap radius in css px (8 taps, single pass). */
+  CLEAN_BLOOM: 0.28,
+  CLEAN_BLOOM_THRESHOLD: 0.7,
+  CLEAN_BLOOM_RADIUS_PX: 8,
+  /** Clean look: how far the costume colour grade applies (0 none, 1 full table values). */
+  CLEAN_LUT_STRENGTH: 0.7,
   /** Legacy XDoG gain and sharpness, kept for the inkAmount helper. */
   LENS_INK_GAIN: 8,
   LENS_INK_SHARPNESS: 6,
@@ -304,6 +322,12 @@ export const CONFIG = {
   /** The face is redrawn over the collar through an ellipse: half width in face widths, half height in face oval heights. */
   COLLAR_FACE_CLIP_RX: 0.5,
   COLLAR_FACE_CLIP_RY: 0.5,
+  /** Body clip: sample grid over a collar or ribcage box, mask value (0..255) that counts as person, and the on/off thresholds (fraction of points on the person) with hysteresis. */
+  BODY_CLIP_GRID_X: 5,
+  BODY_CLIP_GRID_Y: 3,
+  BODY_CLIP_MASK_MIN: 128,
+  BODY_CLIP_ON: 0.35,
+  BODY_CLIP_OFF: 0.15,
   /** Ghost hood: face oval width in the art maps to this multiple of the tracked face width. */
   HOOD_OVAL_PER_FACE: 1.15,
   /** Hair clip width as a multiple of the face width. */
@@ -342,6 +366,29 @@ export const CONFIG = {
   HEAD_MAX_PITCH: (35 * Math.PI) / 180,
   HEAD_MIN_CUTOFF: 1.2,
   HEAD_BETA: 0.02,
+  /** One Euro filter of the face transformation matrix: rotation (quaternion components), translation (cm) and scale. */
+  MATRIX_ROT_MIN_CUTOFF: 1.2,
+  MATRIX_ROT_BETA: 0.3,
+  MATRIX_POS_MIN_CUTOFF: 1.0,
+  MATRIX_POS_BETA: 0.05,
+  MATRIX_SCALE_MIN_CUTOFF: 0.8,
+  MATRIX_SCALE_BETA: 0.02,
+  /** Occlusion: yaw (rad) beyond which the far side clip sticker goes behind the head, and the band of a hat hidden behind it. */
+  OCCLUDE_FAR_YAW: (35 * Math.PI) / 180,
+  /** The hat back band starts this many hat widths above the anchor, so the rim inside the head outline is covered. */
+  OCCLUDE_BAND_RISE: 0.02,
+  /** Head proxy behind the face oval (hair, skull): ellipse centre rise above the cheek line, and radii, in face widths. */
+  OCCLUDE_CRANIUM_RISE: 0.2,
+  OCCLUDE_CRANIUM_RX: 0.62,
+  OCCLUDE_CRANIUM_RY: 0.8,
+  /** 3D head accessories (WebGL2 depth test against the face mesh). Depth in lens px = landmark z * image width * Z_SCALE. Not device tested. */
+  HEAD3D_Z_SCALE: 1,
+  /** Cranium extension ring behind the face oval: growth of the ring (fraction of the oval radius) and its depth behind the oval (face widths). */
+  HEAD3D_RING_GROW: 0.3,
+  HEAD3D_RING_BACK: 0.3,
+  /** Sprites are pulled toward the camera by this many face widths so the front of a piece wins the depth test against the mesh. Hoods cover the face, so they get more. */
+  HEAD3D_BIAS: 0.05,
+  HEAD3D_BIAS_HOOD: 0.6,
   /** Landmark fallback: nose tip height between the eye line (0) and the chin (1) when the head is level. Not device tested. */
   HEAD_PITCH_NEUTRAL_T: 0.45,
   /** Landmark fallback: radians of pitch per unit of nose height change (fraction of eye line to chin). */
@@ -407,6 +454,10 @@ export const CONFIG = {
   PAINT_OPACITY: 0.85,
   /** Opacity slider step. */
   PAINT_OPACITY_STEP: 0.05,
+  /** How the paint blends with the face: 'soft-light' or 'multiply'. Both let skin texture show through. */
+  PAINT_BLEND: 'soft-light' as 'soft-light' | 'multiply',
+  /** Share of the opacity also drawn as a plain overlay, so pale paint and dark ink keep their strength. 0 to 1. */
+  PAINT_SOLID_SHARE: 0.6,
 
   // Expression and gesture triggers (src/triggers/). Off by default: ?fx=1 or the Spooky fx button.
   /** Both eyeBlink blendshapes above this count as closed. */

@@ -1,6 +1,8 @@
 import { CONFIG } from '../config';
 import type { ItemState } from '../lens/accessories';
 import { createSlices, sliceTransforms } from '../lens/perspective';
+import { brimSide } from '../lens/occlusion';
+import type { Region } from '../lens/occlusion';
 import { coreItemIds, parseLensManifest, type LensItem, type LensManifest } from '../lens/costumes';
 
 const INK = '#120f17';
@@ -9,7 +11,7 @@ const OFFSETS: ReadonlyArray<readonly [number, number]> = [
 ];
 
 /** An item image with a slight ink outline baked in, drawn once at load so the frame loop only blits. */
-interface Sprite {
+export interface Sprite {
   canvas: HTMLCanvasElement;
   /** Padding added around the image for the outline, in sprite px. */
   pad: number;
@@ -74,6 +76,11 @@ export class Costumes {
     );
   }
 
+  /** The outlined sprite of an item id, or undefined while it is not loaded (the 3D head pass uploads it as a texture). */
+  spriteOf(id: string): Sprite | undefined {
+    return this.sprites.get(id);
+  }
+
   /** Draws one smoothed item. Allocation free. */
   draw(ctx: CanvasRenderingContext2D, s: ItemState): void {
     const sprite = this.sprites.get(s.item.id);
@@ -93,6 +100,37 @@ export class Costumes {
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
+  }
+
+  /**
+   * Draws only the part of an item below or above its brim line (see `brimSide`), clipped in lens pixels so it works
+   * with perspective as well. `all` is a plain `draw`. Allocation free.
+   */
+  drawRegion(ctx: CanvasRenderingContext2D, s: ItemState, region: Region): void {
+    if (region === 'all') {
+      this.draw(ctx, s);
+      return;
+    }
+    const p = s.place;
+    const up = brimSide(p.x, p.y, p.x, p.y, p.rotation, p.width);
+    const tx = Math.cos(p.rotation);
+    const ty = Math.sin(p.rotation);
+    const dx = -ty * (region === 'below' ? 1 : -1);
+    const dy = tx * (region === 'below' ? 1 : -1);
+    // Point on the line: the anchor moved up by `up` along the sprite's down axis.
+    const ox = p.x + ty * up;
+    const oy = p.y - tx * up;
+    const L = (ctx.canvas.width + ctx.canvas.height) * 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(ox - tx * L, oy - ty * L);
+    ctx.lineTo(ox + tx * L, oy + ty * L);
+    ctx.lineTo(ox + tx * L + dx * L, oy + ty * L + dy * L);
+    ctx.lineTo(ox - tx * L + dx * L, oy - ty * L + dy * L);
+    ctx.closePath();
+    ctx.clip();
+    this.draw(ctx, s);
+    ctx.restore();
   }
 
   /**

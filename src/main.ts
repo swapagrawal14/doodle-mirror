@@ -23,20 +23,26 @@ import { nextFrame, yieldToRender } from './util/yield';
 import { ResGovernor } from './render/res-governor';
 import { LensRenderer } from './render/lens';
 import { Costumes } from './render/costumes';
-import { AccessoryTracker, needsBodyAnchors } from './lens/accessories';
+import { Head3D } from './render/head-3d';
+import { anyHead3dVisible, isHead3d } from './lens/head-3d-math';
+import { AccessoryTracker, needsBodyAnchors, type AccessoryKind, type ItemState } from './lens/accessories';
+import { FACE_OVAL } from './lens/face-regions';
+import { createCranium, createSteps, craniumEllipse, planDraw, type PlanOut, type Region } from './lens/occlusion';
 import { EXTRA_COSTUMES, costumePaint, extraItemIds, isExtraCostume, itemsForSkin, puppetSkinFor, type CostumeId } from './lens/costumes';
 import { createCostumeToggle } from './ui/costume-controls';
 import { Segmenter } from './tracking/segmenter';
+import { BodyClipState, aboveNeckQuad, clipWeight, isClipKind } from './lens/body-clip';
 import { addLensSliders } from './ui/lens-sliders';
 import { FeatureExtractor } from './tracking/features';
 import { CONFIG } from './config';
-import { DetectGate, createNeeds, trackerNeeds, type TrackerNeeds } from './tracking/schedule';
+import { DetectGate, createNeeds, formatModels, trackerNeeds, type TrackerNeeds } from './tracking/schedule';
 import { Tracker } from './tracking/tracker';
 import type { TrackingResult } from './tracking/types';
 import { CameraFailure, listCameraIds, onVideoFrames, startCamera, startVideoFile } from './ui/camera';
 import { createControlBar } from './ui/controls';
 import { createDebugOverlay } from './ui/debug';
 import { createFpsBadge } from './ui/fps-badge';
+import { lutId } from './lens/color-lut';
 import { createAirControls } from './ui/air-controls';
 import { createFxToggle } from './ui/fx-controls';
 import { FxSprites } from './render/fx';
@@ -46,6 +52,9 @@ import { emitBats, emitPuff, emitSparkles } from './triggers/emitters';
 import { BounceSpring, bounceShift, bounces } from './triggers/bounce';
 import { nextCostume } from './triggers/wave';
 import { createPaintControls } from './ui/paint-controls';
+import { paintPasses } from './lens/paint-blend';
+import { UV_DEBUG_LABELS, parseUvDebug, uvGridLines, uvToPixel } from './lens/uv-debug';
+import { CANONICAL_UV } from './lens/face-mesh-data';
 import { DEFAULT_PAINT, clampOpacity, paintFile, parsePaintParam, type PaintId } from './lens/paint';
 import { AirPen } from './air/pen';
 import { drawAirDoodle } from './render/air-doodle';
@@ -141,9 +150,50 @@ async function boot(): Promise<void> {
   let renderMs = 0;
   let lastRafMs = 0;
   /** Collar pass: the person layer is kept here so the face can be redrawn over the collar. */
+  // Head occlusion: a copy of the picture before the accessories, put back over the pieces that sit behind the head.
+  const cranium = createCranium();
+  const occLayer = document.createElement('canvas');
+  const occCtx = occLayer.getContext('2d');
+  if (!occCtx) throw new Error('Canvas 2D is not available in this browser');
+  const occKinds: AccessoryKind[] = [];
+  // 3D head pass (WebGL2 depth test against the face mesh). Null when WebGL2 setup fails: the Canvas2D occluder below stays.
+  // ?head3d=0 forces the 2D occluder (URL only, never stored), to isolate a problem in the unverified 3D pass.
+  let head3d: Head3D | null = null;
+  if (resolveFlag('head3d', window.location.search, null, true)) {
+    try {
+      head3d = new Head3D();
+      const h3 = head3d;
+      // Free the extra GL context on page teardown (not when the page goes into the back/forward cache).
+      window.addEventListener('pagehide', (e) => {
+        if (!e.persisted) h3.dispose();
+      });
+    } catch (err) {
+      console.warn('3D head pass unavailable, using the 2D occluder', err);
+    }
+  }
+  let head3dBounce = false;
+  const head3dShifted = (k: AccessoryKind): boolean => head3dBounce && bounces(k);
+  const head3dSprite = (id: string) => costumes?.spriteOf(id);
+  const drawPiece = (c: Costumes, s: ItemState, region: Region, bouncing: boolean): void => {
+    if (bouncing && bounces(s.kind)) {
+      // Offset for this draw only: the smoothed placement is left alone.
+      s.place.x += shift.x;
+      s.place.y += shift.y;
+      c.drawRegion(lensCtx, s, region);
+      s.place.x -= shift.x;
+      s.place.y -= shift.y;
+    } else c.drawRegion(lensCtx, s, region);
+  };
+  const occPlan: PlanOut = { steps: [], count: 0 };
   const personLayer = document.createElement('canvas');
   const personCtx = personLayer.getContext('2d');
   if (!personCtx) throw new Error('Canvas 2D is not available in this browser');
+  /** Body costumes clipped by the person mask are drawn here first, then masked with the person layer. */
+  const itemLayer = document.createElement('canvas');
+  const itemCtx = itemLayer.getContext('2d');
+  if (!itemCtx) throw new Error('Canvas 2D is not available in this browser');
+  const bodyClip = new BodyClipState(64);
+  const neckQuad = new Float64Array(8);
   /** Low power: the last face paint frame, redrawn on the frames where the paint is skipped. */
   const paintCache = document.createElement('canvas');
   const paintCacheCtx = paintCache.getContext('2d');
@@ -207,11 +257,16 @@ async function boot(): Promise<void> {
   const layout = computeLayout(manifest.canvas);
   /** The costume chosen in the UI. In lens mode it picks the accessory set. */
   let activeSkin: CostumeId = 'default';
+  /** Current Look, for the debug badge. */
+  let lookId: string = CONFIG.LENS_DEFAULT_LOOK;
+  /** Models scheduled this frame, for the debug badge. */
+  let modelsNow = '';
   /** The skin currently loaded into the puppet rig or legacy character. */
   let puppetSkin: SkinId = 'default';
   let swapToken = 0;
   const applyAccessories = (): void => {
     if (costumes) accessories.setItems(itemsForSkin(costumes.manifest, activeSkin));
+    lens?.setCostume(activeSkin, performance.now());
   };
   applyAccessories();
   const video = document.createElement('video');
@@ -281,7 +336,7 @@ async function boot(): Promise<void> {
     };
   }
   controls.setPuppet(mode === 'puppet', lens !== null);
-  // Look strength (low, medium, strong): ?look= wins, then the stored choice, default medium.
+  // Look strength (low, medium, strong): ?look= wins, then the stored choice, default clean.
   const lookStorage = ((): Storage | null => {
     try {
       return window.localStorage;
@@ -293,6 +348,7 @@ async function boot(): Promise<void> {
     const l = lens;
     const applyLook = (id: ReturnType<typeof resolveIntensity>): void => {
       Object.assign(l.params, presetFor(id));
+      lookId = id;
     };
     const initialLook = resolveIntensity(window.location.search, lookStorage);
     applyLook(initialLook);
@@ -334,14 +390,65 @@ async function boot(): Promise<void> {
       airOn,
     );
   }
+  /** The UV grid texture for ?uvdebug=1: lines every 0.1 in u and v, with the key landmark ids written at their UV. */
+  const makeUvGridTexture = (): HTMLCanvasElement => {
+    const size = 512;
+    const cv = document.createElement('canvas');
+    cv.width = size;
+    cv.height = size;
+    const g = cv.getContext('2d');
+    if (!g) return cv;
+    g.fillStyle = 'rgba(255,255,255,0.15)';
+    g.fillRect(0, 0, size, size);
+    g.lineWidth = 2;
+    for (const t of uvGridLines()) {
+      const major = Math.abs(t - 0.5) < 1e-6;
+      g.strokeStyle = major ? '#ff2d55' : '#101010';
+      const [px] = uvToPixel(t, t, size);
+      g.beginPath();
+      g.moveTo(px, 0);
+      g.lineTo(px, size);
+      g.moveTo(0, px);
+      g.lineTo(size, px);
+      g.stroke();
+    }
+    g.font = 'bold 20px sans-serif';
+    g.fillStyle = '#0a3cff';
+    for (const id of UV_DEBUG_LABELS) {
+      const [x, y] = uvToPixel(CANONICAL_UV[id * 2], CANONICAL_UV[id * 2 + 1], size);
+      g.fillRect(x - 3, y - 3, 6, 6);
+      g.fillText(String(id), Math.min(x + 5, size - 40), y - 5);
+    }
+    return cv;
+  };
   // Face paint: off unless ?paint=1, ?paint=<id> or the stored toggle says so. The texture loads on first use.
   const paintParam = parsePaintParam(window.location.search);
-  let paintOn = lens !== null && (paintParam !== null || resolveFlag('paint', window.location.search, airStorage, false));
+  // ?uvdebug=1 overrides the paint with a UV grid drawn through the same mesh path. Never stored.
+  const uvDebug = lens !== null && parseUvDebug(window.location.search);
+  let paintOn = lens !== null && (uvDebug || paintParam !== null || resolveFlag('paint', window.location.search, airStorage, false));
   let paintId: PaintId = paintParam ?? DEFAULT_PAINT;
   let paintOpacity: number = CONFIG.PAINT_OPACITY;
   let paintLoaded: PaintId | null = null;
   let paintLoading = false;
+  /** Draws the face paint layer with multiply or soft light plus a weaker plain pass, so the skin shows through. */
+  const drawPaintLayer = (ctx: CanvasRenderingContext2D, src: CanvasImageSource): void => {
+    const passes = uvDebug ? [{ op: 'source-over' as const, alpha: 1 }] : paintPasses(paintOpacity, CONFIG.PAINT_BLEND, CONFIG.PAINT_SOLID_SHARE);
+    for (const pass of passes) {
+      ctx.globalCompositeOperation = pass.op;
+      ctx.globalAlpha = pass.alpha;
+      ctx.drawImage(src, 0, 0);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  };
   const ensurePaint = (): void => {
+    if (uvDebug && lens) {
+      if (paintLoaded === null) {
+        lens.setPaint(makeUvGridTexture());
+        paintLoaded = paintId;
+      }
+      return;
+    }
     if (!lens || paintLoading || paintLoaded === paintId) return;
     const want = paintId;
     paintLoading = true;
@@ -360,7 +467,7 @@ async function boot(): Promise<void> {
         if (paintOn && paintId !== want) ensurePaint();
       });
   };
-  const paintCtl = lens
+  const paintCtl = lens && !uvDebug
     ? createPaintControls(
       controls.sheet,
       {
@@ -803,6 +910,7 @@ async function boot(): Promise<void> {
       lastVideoTime = video.currentTime;
       applyLensSize(l);
       l.passScale = segmenter && segmenter.interval === 2 ? CONFIG.LENS_SCALE_LOW : CONFIG.LENS_SCALE;
+      l.bloom = !(lowPowerOn && lowPower.active);
       l.prepare(video);
     }
     const w = l.canvas.width;
@@ -853,11 +961,54 @@ async function boot(): Promise<void> {
       }
       personCtx.clearRect(0, 0, w, h);
       personCtx.drawImage(l.canvas, 0, 0);
-      for (const s of accessories.states) if ((s.kind === 'collar' || s.kind === 'torso')) c.draw(lensCtx, s);
+      // Body items on the person (mask known and the item overlaps it) are clipped to the mask. Others draw as before.
+      const hasMask = segmenter !== null && segmenter.width > 0 && lens !== null;
+      const mask = hasMask && segmenter ? segmenter.mask : null;
+      let clipped = false;
+      const states = accessories.states;
+      for (let i = 0; i < states.length; i++) {
+        const s = states[i];
+        if (s.kind !== 'collar' && s.kind !== 'torso') continue;
+        let on = false;
+        if (isClipKind(s.kind) && mask && segmenter) {
+          const p = s.place;
+          const bw = p.width * s.pop;
+          const wgt = clipWeight(mask, segmenter.width, segmenter.height, l.mirror, p.x, p.y, bw, p.height > 0 ? p.height * s.pop : bw * 0.5, p.rotation, w, h);
+          on = bodyClip.decide(i, mask, wgt);
+        } else bodyClip.decide(i, null, 0);
+        if (on) clipped = true;
+        else c.draw(lensCtx, s);
+      }
+      if (clipped) {
+        if (itemLayer.width !== w || itemLayer.height !== h) {
+          itemLayer.width = w;
+          itemLayer.height = h;
+        }
+        itemCtx.globalCompositeOperation = 'source-over';
+        itemCtx.clearRect(0, 0, w, h);
+        for (let i = 0; i < states.length; i++) {
+          const s = states[i];
+          if ((s.kind === 'collar' || s.kind === 'torso') && bodyClip.isOn(i)) c.draw(itemCtx, s);
+        }
+        itemCtx.globalCompositeOperation = 'destination-in';
+        itemCtx.drawImage(personLayer, 0, 0);
+        itemCtx.globalCompositeOperation = 'source-over';
+        lensCtx.drawImage(itemLayer, 0, 0);
+      }
       const m = accessories.faceMetrics;
       lensCtx.save();
       lensCtx.beginPath();
-      lensCtx.ellipse(m.ovalX, m.ovalY, m.faceWidth * CONFIG.COLLAR_FACE_CLIP_RX, m.ovalH * CONFIG.COLLAR_FACE_CLIP_RY, m.roll, 0, Math.PI * 2);
+      if (clipped) {
+        // Hair, ears and face above the neck line go back over the item.
+        aboveNeckQuad(m.chinX, m.chinY, m.roll, w + h, neckQuad);
+        lensCtx.moveTo(neckQuad[0], neckQuad[1]);
+        lensCtx.lineTo(neckQuad[2], neckQuad[3]);
+        lensCtx.lineTo(neckQuad[4], neckQuad[5]);
+        lensCtx.lineTo(neckQuad[6], neckQuad[7]);
+        lensCtx.closePath();
+      } else {
+        lensCtx.ellipse(m.ovalX, m.ovalY, m.faceWidth * CONFIG.COLLAR_FACE_CLIP_RX, m.ovalH * CONFIG.COLLAR_FACE_CLIP_RY, m.roll, 0, Math.PI * 2);
+      }
       lensCtx.clip();
       lensCtx.drawImage(personLayer, 0, 0);
       lensCtx.restore();
@@ -867,9 +1018,9 @@ async function boot(): Promise<void> {
       const low = lowPowerOn && lowPower.active;
       if (low && !lowPower.paintNow()) {
         // Low power: this frame reuses the paint of the previous one.
-        if (paintCacheValid) lensCtx.drawImage(paintCache, 0, 0);
-      } else if (l.renderPaint(latest.face.landmarks, paintOpacity)) {
-        lensCtx.drawImage(l.canvas, 0, 0);
+        if (paintCacheValid) drawPaintLayer(lensCtx, paintCache);
+      } else if ((uvDebug || paintOpacity > 0) && l.renderPaint(latest.face.landmarks, 1)) {
+        drawPaintLayer(lensCtx, l.canvas);
         if (low && paintCacheCtx) {
           if (paintCache.width !== w || paintCache.height !== h) {
             paintCache.width = w;
@@ -895,20 +1046,88 @@ async function boot(): Promise<void> {
       lastInkTrack = trackVersion;
       faceInkAlpha = stepFade(faceInkAlpha, have ? 1 : 0, faceInkMs > 0 ? now - faceInkMs : 0, CONFIG.FACE_INK_FADE_MS);
       faceInkMs = now;
-      drawFaceInk(lensCtx, faceInk, inkWidthCanvasPx(l.params.inkPx, l.pxScale), faceInkAlpha);
+      // The Clean look has no ink at all, on the face or anywhere else.
+      if (l.params.clean < 0.5) drawFaceInk(lensCtx, faceInk, inkWidthCanvasPx(l.params.inkPx, l.pxScale), faceInkAlpha);
     }
     const bouncing = fxLive && policy.shake && bounce.active;
     if (bouncing) bounceShift(bounce.offset, accessories.faceMetrics.faceWidth, accessories.faceMetrics.roll, shift);
-    for (const s of accessories.states) {
-      if ((s.kind === 'collar' || s.kind === 'torso')) continue;
-      if (bouncing && bounces(s.kind)) {
-        // Offset for this draw only: the smoothed placement is left alone.
-        s.place.x += shift.x;
-        s.place.y += shift.y;
-        c.draw(lensCtx, s);
-        s.place.x -= shift.x;
-        s.place.y -= shift.y;
-      } else c.draw(lensCtx, s);
+    head3dBounce = bouncing;
+    const lms3d = tracking && latest?.hasFace ? latest.face.landmarks : null;
+    // With no head item on screen the depth pass and the canvas copy are skipped; the other pieces are drawn as usual.
+    const noHead3d = accessories.hasFace && !anyHead3dVisible(accessories.states);
+    if (
+      accessories.hasFace &&
+      !(lowPowerOn && lowPower.active) &&
+      head3d &&
+      head3d.usable &&
+      lms3d &&
+      (noHead3d ||
+        head3d.render(
+        accessories.states,
+        head3dSprite,
+        lms3d,
+        w,
+        h,
+        accessories.hasMatrix ? accessories.headMatrix : null,
+        activeTracker ? activeTracker.mirror : true,
+        shift.x,
+        shift.y,
+        head3dShifted,
+      ))
+    ) {
+      // 3D head pieces were depth tested against the face mesh on their own canvas. Fangs and other pieces stay 2D.
+      for (const s of accessories.states) {
+        if (s.kind === 'collar' || s.kind === 'torso' || isHead3d(s.kind)) continue;
+        drawPiece(c, s, 'all', bouncing);
+      }
+      if (!noHead3d) lensCtx.drawImage(head3d.canvas, 0, 0);
+    } else if (accessories.hasFace && !(lowPowerOn && lowPower.active)) {
+      // Head occlusion (2D fallback): back pieces, then the head (mesh outline of the picture so far), then front pieces.
+      const sts = accessories.states;
+      if (occKinds.length !== sts.length) {
+        occKinds.length = sts.length;
+        occPlan.steps = createSteps(sts.length);
+      }
+      for (let i = 0; i < sts.length; i++) occKinds[i] = sts[i].kind;
+      planDraw(occKinds, accessories.faceMetrics.yaw, occPlan);
+      if (occLayer.width !== w || occLayer.height !== h) {
+        occLayer.width = w;
+        occLayer.height = h;
+      }
+      occCtx.clearRect(0, 0, w, h);
+      occCtx.drawImage(lensCtx.canvas, 0, 0);
+      const lms = tracking && latest?.hasFace ? latest.face.landmarks : null;
+      for (let i = 0; i < occPlan.count; i++) {
+        const st = occPlan.steps[i];
+        if (st.type === 'item') drawPiece(c, sts[st.index], st.region, bouncing);
+        else if (lms) {
+          lensCtx.save();
+          lensCtx.beginPath();
+          for (let j = 0; j < FACE_OVAL.length; j++) {
+            const q = lms[FACE_OVAL[j]];
+            if (j === 0) lensCtx.moveTo(q.x * w, q.y * h);
+            else lensCtx.lineTo(q.x * w, q.y * h);
+          }
+          lensCtx.closePath();
+          lensCtx.clip();
+          lensCtx.drawImage(occLayer, 0, 0);
+          lensCtx.restore();
+          // The skull and hair behind the face oval hide the back band too (head proxy, see craniumEllipse).
+          if (craniumEllipse(lms, w, h, cranium)) {
+            lensCtx.save();
+            lensCtx.beginPath();
+            lensCtx.ellipse(cranium.cx, cranium.cy, cranium.rx, cranium.ry, cranium.rotation, 0, Math.PI * 2);
+            lensCtx.clip();
+            lensCtx.drawImage(occLayer, 0, 0);
+            lensCtx.restore();
+          }
+        }
+      }
+    } else {
+      for (const s of accessories.states) {
+        if (s.kind === 'collar' || s.kind === 'torso') continue;
+        drawPiece(c, s, 'all', bouncing);
+      }
     }
     // Paper grain and vignette go over the whole drawn picture, accessories included. Sparkles, the poof and the air
     // doodle come after it, so the user's own drawing and the effects stay clean and bright.
@@ -935,7 +1154,11 @@ async function boot(): Promise<void> {
       resGovernor.update(renderMs);
       if (fpsBadge) {
         fpsBadge.renderTick(now);
-        fpsBadge.update(now, resGovernor.scale, lens.canvas.width, lens.canvas.height, activeTracker?.delegate ?? '-', accessories.faceMetrics.yaw, accessories.faceMetrics.pitch);
+        fpsBadge.update(now, resGovernor.scale, lens.canvas.width, lens.canvas.height, activeTracker?.delegate ?? '-', accessories.faceMetrics.yaw, accessories.faceMetrics.pitch, {
+          look: lookId,
+          lut: lutId(activeSkin),
+          models: modelsNow,
+        });
       }
       if (lowPowerOn) {
         lowPowerControls?.setActive(lowPower.update(renderMs));
@@ -1193,9 +1416,12 @@ async function boot(): Promise<void> {
       const currentNeeds = (): TrackerNeeds => {
         let shoulderItems = false;
         for (const s of accessories.states) if (needsBodyAnchors(s.kind)) shoulderItems = true;
-        return trackerNeeds({ mode: lens && lensActive() ? 'lens' : 'puppet', shoulderItems, airOn, waveOn: fxOn }, needs);
+        trackerNeeds({ mode: lens && lensActive() ? 'lens' : 'puppet', shoulderItems, airOn, waveOn: fxOn, clean: lens !== null && lens.params.clean > 0.5 }, needs);
+        if (fpsBadge) modelsNow = formatModels(needs, segmenter !== null);
+        return needs;
       };
       /** Lens detection: face first, then segmentation, hands and pose each in a later macrotask so a pending render can run. */
+      let maskSkipped = false;
       const detectLens = async (now: number, n: TrackerNeeds): Promise<void> => {
         const { ts, plan: p } = tracker.beginFrame(now, n);
         tracker.detectFace(video, ts);
@@ -1205,9 +1431,14 @@ async function boot(): Promise<void> {
         const later = p.hand || p.pose;
         trackVersion++; // face driven stickers and ink update now, hand and pose bump again when they finish
         debug.update({ result: tracker.result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
-        if (segmenter) {
+        if (segmenter && n.segment) {
           await yieldToRender();
           if (segmenter.update(video, now, renderMs) && lens) lens.setMask(segmenter.mask, segmenter.width, segmenter.height);
+          maskSkipped = false;
+        } else if (segmenter && !maskSkipped) {
+          maskSkipped = true; // Clean without body items: drop the old mask once, the whole frame shows
+          segmenter.clear();
+          lens?.setMask(null, 0, 0);
         }
         if (p.hand) {
           await yieldToRender();
