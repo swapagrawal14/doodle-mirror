@@ -23,11 +23,12 @@ doodle-mirror/
 │  ├─ face/                eyes.ts (EAR → open/half/closed), visemes.ts (blendshapes/audio → mouth)
 │  ├─ rig/                 solver.ts (landmarks → bone angles, lean, bob), mesh.ts (arm skinning), face.ts (mouth/eye mapping), manifest.ts (rig.json)
 │  ├─ lens/                accessories.ts (landmarks to costume placement, One Euro smoothing, fang gate), costumes.ts (lens.json parse and extra costume ids, puppet fallback, validation), face-mesh.ts + face-mesh-data.ts (face paint UVs, triangles, holes), paint.ts (paint ids). No DOM.
+│  ├─ triggers/            Expression and gesture triggers (blink, level, wave, triggers, particles, emitters, bounce). No DOM.
 │  ├─ air/                 Air Doodle logic (pinch.ts, fist.ts, wobble.ts, strokes.ts, pen.ts). No DOM.
-│  ├─ render/              air-doodle.ts (Air Doodle strokes on the lens output), lens.ts (default Doodle Lens WebGL2 renderer), lens-math.ts, costumes.ts (loads and draws accessory sprites), stage.ts, rig.ts (puppet rig renderer), character.ts (legacy pose mode), background.ts
+│  ├─ render/              fx.ts (trigger particle sprites), air-doodle.ts (Air Doodle strokes on the lens output), lens.ts (default Doodle Lens WebGL2 renderer), lens-math.ts, costumes.ts (loads and draws accessory sprites), stage.ts, rig.ts (puppet rig renderer), character.ts (legacy pose mode), background.ts
 │  ├─ audio/               mic.ts, haunt.ts
 │  ├─ record/              recorder.ts
-│  ├─ ui/                  controls.ts (outfits, Puppet toggle), air-controls.ts (Air Doodle toggle and pickers), costume-controls.ts (More costumes toggle), paint-controls.ts (face paint toggle, picker, opacity), lens-sliders.ts, debug.ts, styles.css
+│  ├─ ui/                  controls.ts (outfits, Puppet toggle), air-controls.ts (Air Doodle toggle and pickers), costume-controls.ts (More costumes toggle), fx-controls.ts (Spooky fx toggle), paint-controls.ts (face paint toggle, picker, opacity), lens-sliders.ts, debug.ts, styles.css
 │  └─ util/                easing.ts, math.ts, oneEuro.ts, flags.ts (?flag= URL params plus persisted toggles)
 ├─ tests/                  Vitest specs mirroring src/
 ├─ scripts/                fetch-models.mjs, gen-paint.mjs (face paint PNGs), gen-costumes.mjs (extra costume PNGs and lens.json entries), lib/doodle-svg.mjs (shared art helpers), gen-face-mesh.mjs (canonical UV data)

@@ -271,6 +271,58 @@ export const CONFIG = {
   /** Opacity slider step. */
   PAINT_OPACITY_STEP: 0.05,
 
+  // Expression and gesture triggers (src/triggers/). Off by default: ?fx=1 or the Spooky fx button.
+  /** Both eyeBlink blendshapes above this count as closed. */
+  FX_BLINK_CLOSE: 0.55,
+  /** Both below this count as open again (lower than FX_BLINK_CLOSE: hysteresis). */
+  FX_BLINK_OPEN: 0.3,
+  /** A blink fires on reopening if the eyes were closed for at least this long (ms). */
+  FX_BLINK_MIN_MS: 60,
+  /** Closed longer than this (ms) is a held shut eye, not a blink, and does not fire. */
+  FX_BLINK_MAX_MS: 700,
+  /** Minimum time between blink bursts (ms). */
+  FX_BLINK_COOLDOWN_MS: 1500,
+  /** jawOpen above this releases a ghostly breath puff. */
+  FX_JAW_ON: 0.5,
+  /** The mouth must close below this before another puff can fire. */
+  FX_JAW_OFF: 0.3,
+  FX_JAW_COOLDOWN_MS: 1500,
+  /** Eyebrow raise (mean of browInnerUp and the outer brow average) above this bounces the hat or hood. */
+  FX_BROW_ON: 0.6,
+  FX_BROW_OFF: 0.35,
+  FX_BROW_COOLDOWN_MS: 800,
+  /** Smile (mean of mouthSmileLeft and mouthSmileRight) above this throws candy-corn sparkles. */
+  FX_SMILE_ON: 0.6,
+  FX_SMILE_OFF: 0.4,
+  FX_SMILE_COOLDOWN_MS: 2000,
+  /** Wave: the hand x history window (ms), the minimum swing between direction reversals (fraction of frame width), and the reversals needed. */
+  FX_WAVE_WINDOW_MS: 1200,
+  FX_WAVE_AMPLITUDE: 0.06,
+  FX_WAVE_REVERSALS: 3,
+  /** After a wave switches costume, the next one is ignored for this long (ms). */
+  FX_WAVE_COOLDOWN_MS: 2000,
+  /** Waving is ignored while thumb and index are closer than this pinch ratio (the Air Doodle pen is down or about to be). */
+  FX_WAVE_PINCH_BLOCK: 0.42,
+  /** Particle pool size: the most that are ever alive. */
+  FX_MAX_PARTICLES: 40,
+  /** Cap while the fps governor has dropped to every 2nd segmentation frame. Fewer particles are spawned and drawn. */
+  FX_MAX_PARTICLES_LOW: 16,
+  /** Bats per blink, puff size per jaw open, sparkles per smile (before the cap trims them). */
+  FX_BAT_COUNT: 4,
+  FX_PUFF_COUNT: 4,
+  FX_SPARKLE_COUNT: 8,
+  /** Particle life (ms) per kind: bat, puff, candy corn, spark. */
+  FX_LIFE_MS: [1600, 1400, 1300, 800],
+  /** Particle drawn size as a multiple of the face width: bat, puff, candy corn, spark. */
+  FX_SIZE_FACES: [0.4, 0.5, 0.18, 0.14],
+  /** Bat wing flap period (ms per frame of the two frame flap). */
+  FX_BAT_FLAP_MS: 110,
+  /** Hat and hood bounce spring: stiffness (1/s^2), damping (1/s), kick velocity (face widths/s), clamp (face widths). */
+  FX_BOUNCE_STIFFNESS: 260,
+  FX_BOUNCE_DAMPING: 12,
+  FX_BOUNCE_KICK: 3.2,
+  FX_BOUNCE_MAX: 0.35,
+
   // Extra costumes (lens/costumes.ts, assets/lens/lens.json). Off by default: ?costumes=1 or the More costumes button.
   // The five pieces are lens only; the puppet shows the default skin for them.
 } as const;

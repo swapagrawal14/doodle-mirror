@@ -27,6 +27,13 @@ import { CameraFailure, onVideoFrames, startCamera } from './ui/camera';
 import { createControlBar } from './ui/controls';
 import { createDebugOverlay } from './ui/debug';
 import { createAirControls } from './ui/air-controls';
+import { createFxToggle } from './ui/fx-controls';
+import { FxSprites } from './render/fx';
+import { Triggers } from './triggers/triggers';
+import { ParticlePool, particleCap } from './triggers/particles';
+import { emitBats, emitPuff, emitSparkles } from './triggers/emitters';
+import { BounceSpring, bounceShift, bounces } from './triggers/bounce';
+import { nextCostume } from './triggers/wave';
 import { createPaintControls } from './ui/paint-controls';
 import { DEFAULT_PAINT, clampOpacity, paintFile, parsePaintParam, type PaintId } from './lens/paint';
 import { AirPen } from './air/pen';
@@ -292,6 +299,42 @@ async function boot(): Promise<void> {
     );
     applyExtras();
   }
+  // Spooky fx: off unless ?fx=1 or the stored toggle says so. The sprites load when first switched on.
+  let fxOn = lens !== null && resolveFlag('fx', window.location.search, airStorage, false);
+  let fxSprites: FxSprites | null = null;
+  let fxLoading = false;
+  const triggers = new Triggers();
+  const pool = new ParticlePool();
+  const bounce = new BounceSpring();
+  const shift = { x: 0, y: 0 };
+  let lastFxMs = 0;
+  const ensureFx = (): void => {
+    if (fxSprites || fxLoading) return;
+    fxLoading = true;
+    FxSprites.load()
+      .then((f) => (fxSprites = f))
+      .catch((err: unknown) => console.warn('Spooky fx sprites failed to load', err))
+      .finally(() => (fxLoading = false));
+  };
+  if (lens) {
+    createFxToggle(
+      controls.element,
+      (on) => {
+        fxOn = on;
+        persistFlag('fx', on, airStorage);
+        if (on) ensureFx();
+        else {
+          triggers.reset();
+          pool.clear();
+          bounce.reset();
+        }
+      },
+      fxOn,
+    );
+    if (fxOn) ensureFx();
+  }
+  /** Costumes the wave cycles through: the three core ones, plus the extras while they are on. */
+  const waveOrder = (): CostumeId[] => ['default', 'vampire', 'ghost', ...(extrasOn ? EXTRA_COSTUMES.map((c) => c.id) : [])];
   const setMode = (next: AppMode): void => {
     if (next === mode || !lens) return;
     if (recorder.recording) {
@@ -456,6 +499,7 @@ async function boot(): Promise<void> {
   let shownLens: boolean | null = null;
   let lastVideoTime = -1;
   let lastDrawnTrack = -1;
+  let lastFxTrack = -1;
   let trackVersion = 0;
   const showCanvas = (lensOn: boolean): void => {
     if (shownLens === lensOn) return;
@@ -463,6 +507,30 @@ async function boot(): Promise<void> {
     stage.canvas.style.display = lensOn ? 'none' : 'block';
     lensOut.style.display = lensOn ? 'block' : 'none';
     debug.setTarget(lensOn ? lensOut : stage.canvas);
+  };
+
+  /** Runs the trigger detectors on the newest tracking result, spawns and ages particles. Allocation free. */
+  const stepFx = (now: number): void => {
+    const dt = lastFxMs > 0 ? now - lastFxMs : 0;
+    lastFxMs = now;
+    if (lastFxTrack !== trackVersion) {
+      lastFxTrack = trackVersion;
+      const r = tracking ? latest : null;
+      const face = r && r.hasFace ? r.face : null;
+      const hand = r && r.handCount > 0 ? r.hands[0].landmarks : null;
+      const e = triggers.update(face ? face.blendshapes : null, hand, aspect, now);
+      pool.setCap(particleCap(segmenter ? segmenter.interval : 1));
+      if (accessories.hasFace) {
+        const m = accessories.faceMetrics;
+        if (e.blink) emitBats(pool, m, Math.random);
+        if (e.breath) emitPuff(pool, m, Math.random);
+        if (e.smile) emitSparkles(pool, m, Math.random);
+        if (e.brows) bounce.kick();
+      }
+      if (e.wave && lensActive()) void selectSkin(nextCostume(waveOrder(), activeSkin));
+    }
+    pool.update(dt);
+    bounce.step(dt);
   };
 
   /** Lens frame: background, doodled person, collar, the face again, then the other accessories, all on `lensOut`. */
@@ -493,8 +561,13 @@ async function boot(): Promise<void> {
         now,
       );
     }
+    const fx = fxOn ? fxSprites : null;
+    const fxLive = fx !== null;
+    if (fxLive) stepFx(now);
     l.render('background');
     lensCtx.drawImage(l.canvas, 0, 0);
+    // Bats fly out from behind the head: over the background, under the person.
+    if (fx) fx.draw(lensCtx, pool, true);
     l.render('person');
     lensCtx.drawImage(l.canvas, 0, 0);
     // The collar sits over the body but under the face: draw it, then put the face oval of the person back on top.
@@ -520,7 +593,20 @@ async function boot(): Promise<void> {
     if (paintOn && paintLoaded !== null && tracking && latest?.hasFace) {
       if (l.renderPaint(latest.face.landmarks, paintOpacity)) lensCtx.drawImage(l.canvas, 0, 0);
     }
-    for (const s of accessories.states) if (s.kind !== 'collar') c.draw(lensCtx, s);
+    const bouncing = fxLive && bounce.active;
+    if (bouncing) bounceShift(bounce.offset, accessories.faceMetrics.faceWidth, accessories.faceMetrics.roll, shift);
+    for (const s of accessories.states) {
+      if (s.kind === 'collar') continue;
+      if (bouncing && bounces(s.kind)) {
+        // Offset for this draw only: the smoothed placement is left alone.
+        s.place.x += shift.x;
+        s.place.y += shift.y;
+        c.draw(lensCtx, s);
+        s.place.x -= shift.x;
+        s.place.y -= shift.y;
+      } else c.draw(lensCtx, s);
+    }
+    if (fx) fx.draw(lensCtx, pool, false);
     const k = lensPoofScale();
     lensCtx.setTransform(k, 0, 0, k, 0, 0);
     background.drawPoof(lensCtx, now);
