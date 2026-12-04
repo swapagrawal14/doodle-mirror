@@ -430,7 +430,7 @@ export class LensRenderer {
   private paintGl: PaintGl | null = null;
   /** The `mirror` value the paint UV buffer was built for. */
   private paintUvMirror = true;
-  private paintImage: HTMLImageElement | null = null;
+  private paintImage: HTMLImageElement | HTMLCanvasElement | null = null;
   private readonly paintPos = new Float32Array(FACE_VERTEX_COUNT * 2);
 
   constructor() {
@@ -645,7 +645,7 @@ export class LensRenderer {
   }
 
   /** Sets the face paint texture and builds the paint GL objects on first call. Safe to call again to swap paints. */
-  setPaint(img: HTMLImageElement): void {
+  setPaint(img: HTMLImageElement | HTMLCanvasElement): void {
     this.paintImage = img;
     if (this.contextLost || this.disposed) return;
     this.initPaint();
@@ -654,7 +654,8 @@ export class LensRenderer {
 
   /**
    * Draws the face paint alone into `canvas` (transparent elsewhere). `landmarks` are the normalised, mirrored
-   * face landmarks. Returns false when nothing was drawn. Like `render`, `drawImage(canvas)` must follow in the same task.
+   * face landmarks. The caller composites it with `paintPasses` (multiply or soft light plus a weaker plain pass)
+   * so the skin shows through. Returns false when nothing was drawn. Like `render`, `drawImage(canvas)` must follow in the same task.
    */
   renderPaint(landmarks: readonly Landmark[], opacity: number): boolean {
     const pg = this.paintGl;

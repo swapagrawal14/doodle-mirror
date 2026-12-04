@@ -425,6 +425,10 @@ export const CONFIG = {
   PAINT_OPACITY: 0.85,
   /** Opacity slider step. */
   PAINT_OPACITY_STEP: 0.05,
+  /** How the paint blends with the face: 'soft-light' or 'multiply'. Both let skin texture show through. */
+  PAINT_BLEND: 'soft-light' as 'soft-light' | 'multiply',
+  /** Share of the opacity also drawn as a plain overlay, so pale paint and dark ink keep their strength. 0 to 1. */
+  PAINT_SOLID_SHARE: 0.6,
 
   // Expression and gesture triggers (src/triggers/). Off by default: ?fx=1 or the Spooky fx button.
   /** Both eyeBlink blendshapes above this count as closed. */

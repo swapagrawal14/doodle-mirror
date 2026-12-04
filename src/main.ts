@@ -46,6 +46,9 @@ import { emitBats, emitPuff, emitSparkles } from './triggers/emitters';
 import { BounceSpring, bounceShift, bounces } from './triggers/bounce';
 import { nextCostume } from './triggers/wave';
 import { createPaintControls } from './ui/paint-controls';
+import { paintPasses } from './lens/paint-blend';
+import { UV_DEBUG_LABELS, parseUvDebug, uvGridLines, uvToPixel } from './lens/uv-debug';
+import { CANONICAL_UV } from './lens/face-mesh-data';
 import { DEFAULT_PAINT, clampOpacity, paintFile, parsePaintParam, type PaintId } from './lens/paint';
 import { AirPen } from './air/pen';
 import { drawAirDoodle } from './render/air-doodle';
@@ -335,14 +338,65 @@ async function boot(): Promise<void> {
       airOn,
     );
   }
+  /** The UV grid texture for ?uvdebug=1: lines every 0.1 in u and v, with the key landmark ids written at their UV. */
+  const makeUvGridTexture = (): HTMLCanvasElement => {
+    const size = 512;
+    const cv = document.createElement('canvas');
+    cv.width = size;
+    cv.height = size;
+    const g = cv.getContext('2d');
+    if (!g) return cv;
+    g.fillStyle = 'rgba(255,255,255,0.15)';
+    g.fillRect(0, 0, size, size);
+    g.lineWidth = 2;
+    for (const t of uvGridLines()) {
+      const major = Math.abs(t - 0.5) < 1e-6;
+      g.strokeStyle = major ? '#ff2d55' : '#101010';
+      const [px] = uvToPixel(t, t, size);
+      g.beginPath();
+      g.moveTo(px, 0);
+      g.lineTo(px, size);
+      g.moveTo(0, px);
+      g.lineTo(size, px);
+      g.stroke();
+    }
+    g.font = 'bold 20px sans-serif';
+    g.fillStyle = '#0a3cff';
+    for (const id of UV_DEBUG_LABELS) {
+      const [x, y] = uvToPixel(CANONICAL_UV[id * 2], CANONICAL_UV[id * 2 + 1], size);
+      g.fillRect(x - 3, y - 3, 6, 6);
+      g.fillText(String(id), Math.min(x + 5, size - 40), y - 5);
+    }
+    return cv;
+  };
   // Face paint: off unless ?paint=1, ?paint=<id> or the stored toggle says so. The texture loads on first use.
   const paintParam = parsePaintParam(window.location.search);
-  let paintOn = lens !== null && (paintParam !== null || resolveFlag('paint', window.location.search, airStorage, false));
+  // ?uvdebug=1 overrides the paint with a UV grid drawn through the same mesh path. Never stored.
+  const uvDebug = lens !== null && parseUvDebug(window.location.search);
+  let paintOn = lens !== null && (uvDebug || paintParam !== null || resolveFlag('paint', window.location.search, airStorage, false));
   let paintId: PaintId = paintParam ?? DEFAULT_PAINT;
   let paintOpacity: number = CONFIG.PAINT_OPACITY;
   let paintLoaded: PaintId | null = null;
   let paintLoading = false;
+  /** Draws the face paint layer with multiply or soft light plus a weaker plain pass, so the skin shows through. */
+  const drawPaintLayer = (ctx: CanvasRenderingContext2D, src: CanvasImageSource): void => {
+    const passes = uvDebug ? [{ op: 'source-over' as const, alpha: 1 }] : paintPasses(paintOpacity, CONFIG.PAINT_BLEND, CONFIG.PAINT_SOLID_SHARE);
+    for (const pass of passes) {
+      ctx.globalCompositeOperation = pass.op;
+      ctx.globalAlpha = pass.alpha;
+      ctx.drawImage(src, 0, 0);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  };
   const ensurePaint = (): void => {
+    if (uvDebug && lens) {
+      if (paintLoaded === null) {
+        lens.setPaint(makeUvGridTexture());
+        paintLoaded = paintId;
+      }
+      return;
+    }
     if (!lens || paintLoading || paintLoaded === paintId) return;
     const want = paintId;
     paintLoading = true;
@@ -361,7 +415,7 @@ async function boot(): Promise<void> {
         if (paintOn && paintId !== want) ensurePaint();
       });
   };
-  const paintCtl = lens
+  const paintCtl = lens && !uvDebug
     ? createPaintControls(
       controls.sheet,
       {
@@ -868,9 +922,9 @@ async function boot(): Promise<void> {
       const low = lowPowerOn && lowPower.active;
       if (low && !lowPower.paintNow()) {
         // Low power: this frame reuses the paint of the previous one.
-        if (paintCacheValid) lensCtx.drawImage(paintCache, 0, 0);
-      } else if (l.renderPaint(latest.face.landmarks, paintOpacity)) {
-        lensCtx.drawImage(l.canvas, 0, 0);
+        if (paintCacheValid) drawPaintLayer(lensCtx, paintCache);
+      } else if ((uvDebug || paintOpacity > 0) && l.renderPaint(latest.face.landmarks, 1)) {
+        drawPaintLayer(lensCtx, l.canvas);
         if (low && paintCacheCtx) {
           if (paintCache.width !== w || paintCache.height !== h) {
             paintCache.width = w;

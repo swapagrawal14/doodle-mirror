@@ -19,3 +19,7 @@
 
 ## Not verifiable here
 No GPU, camera or phone in the sandbox. The WebGL draw, the on-screen alignment, the mirrored orientation and the 24 fps target are untested on device. The geometry and data are tested in node.
+
+## Blending and UV debug
+
+The paint is composited with Canvas2D `soft-light` (or `multiply`, `CONFIG.PAINT_BLEND`) at the slider opacity, then a plain `source-over` pass at `PAINT_SOLID_SHARE` of that opacity, so skin texture shows through but pale paint and dark ink stay readable. The per channel formulas and the pass list are in `src/lens/paint-blend.ts` and unit tested. `?uvdebug=1` replaces the paint with a UV grid texture (`src/lens/uv-debug.ts`) drawn through the same mesh path. The textures are drawn in canonical UV space by `scripts/gen-paint.mjs`. Not tested on a device: how the blend looks on real skin tones.

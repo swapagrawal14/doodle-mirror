@@ -129,3 +129,60 @@ describe('landmarksToClip', () => {
     expect(out[0]).toBe(7);
   });
 });
+
+describe('landmark to UV mapping', () => {
+  const uv = (i: number): [number, number] => [CANONICAL_UV[i * 2], CANONICAL_UV[i * 2 + 1]];
+  const mirrored = (i: number): [number, number] => [meshUvs(true)[i * 2], meshUvs(true)[i * 2 + 1]];
+
+  it('maps the nose tip (1) to its canonical UV', () => {
+    expect(uv(1)[0]).toBeCloseTo(0.5, 4);
+    expect(uv(1)[1]).toBeCloseTo(0.5475, 4);
+    const plain = meshUvs(false);
+    expect(plain[2]).toBeCloseTo(0.5, 4);
+    expect(plain[3]).toBeCloseTo(0.5475, 4);
+  });
+
+  it('maps the chin, forehead and mouth to their canonical UVs', () => {
+    expect(uv(152)[1]).toBeCloseTo(0.9545, 4);
+    expect(uv(10)[1]).toBeCloseTo(0.107, 4);
+    expect(uv(13)[1]).toBeCloseTo(0.6923, 4);
+  });
+
+  it('puts cheeks 234 and 454 on opposite sides, and the eyes either side of the nose', () => {
+    expect(uv(234)[0]).toBeLessThan(0.5);
+    expect(uv(454)[0]).toBeGreaterThan(0.5);
+    expect(uv(33)[0]).toBeLessThan(0.5);
+    expect(uv(263)[0]).toBeGreaterThan(0.5);
+  });
+
+  it('mirroring flips u only', () => {
+    for (const i of [1, 10, 33, 152, 234, 263, 454]) {
+      expect(mirrored(i)[0]).toBeCloseTo(1 - uv(i)[0], 6);
+      expect(mirrored(i)[1]).toBeCloseTo(uv(i)[1], 6);
+    }
+  });
+
+  it('keeps the paint art anchors (scripts/gen-paint.mjs) on the canonical eye and mouth UVs', () => {
+    const mean = (ids: readonly number[], k: 0 | 1): number => ids.reduce((a, i) => a + CANONICAL_UV[i * 2 + k], 0) / ids.length;
+    expect(Math.abs(mean(RIGHT_EYE_HOLE, 0) - 0.34)).toBeLessThan(0.05); // image left eye, art at (0.34, 0.38)
+    expect(Math.abs(mean(LEFT_EYE_HOLE, 0) - 0.66)).toBeLessThan(0.05);
+    expect(Math.abs(mean(RIGHT_EYE_HOLE, 1) - 0.38)).toBeLessThan(0.03);
+    expect(Math.abs(mean(INNER_LIPS_HOLE, 1) - 0.69)).toBeLessThan(0.03); // art mouth at v 0.69
+  });
+});
+
+describe('paint triangles', () => {
+  it('drop the eye and inner mouth holes and keep no all-hole triangle', () => {
+    const tris = paintTriangles();
+    // The package tesselation is already open at the eyes and mouth, so removeHoles drops nothing more today.
+    expect(tris.length).toBeLessThanOrEqual(TESSELATION_TRIANGLES.length);
+    const [a, b, c] = LEFT_EYE_HOLE;
+    expect(removeHoles([a, b, c, 1, 2, 3], [LEFT_EYE_HOLE])).toEqual(Uint16Array.from([1, 2, 3]));
+    for (const hole of [LEFT_EYE_HOLE, RIGHT_EYE_HOLE, INNER_LIPS_HOLE]) {
+      const s = new Set(hole);
+      for (let i = 0; i < tris.length; i += 3) {
+        expect(s.has(tris[i]) && s.has(tris[i + 1]) && s.has(tris[i + 2])).toBe(false);
+      }
+    }
+  });
+});
