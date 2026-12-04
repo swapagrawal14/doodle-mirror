@@ -4,17 +4,36 @@
 
 Kiroween 2026 entry · Costume Contest · by Swapnil Agrawal
 
-Stand in front of your webcam. A hand-drawn doodle character copies your pose, blinks when you blink and moves her mouth when you talk. Switch costumes between doodle, vampire and ghost, then record a 9:16 clip with your voice (or a haunted version of it) and post it.
+Stand in front of your webcam. In **Doodle Lens** (the default) your own camera image becomes a hand-drawn doodle, in costume, in front of a haunted background. A **Puppet** button switches to the second mode, where a drawn character copies your pose, blinks when you blink and moves her mouth when you talk. Switch costumes between doodle, vampire and ghost, then record a 9:16 clip with your voice (or a haunted version of it) and post it.
 
 > Live demo: [https://swapagrawal14.github.io/doodle-mirror/](https://swapagrawal14.github.io/doodle-mirror/)
 
-## Rig mode (default)
-Doodle Mirror is a live 1:1 mirror. The character is cut into a body, two arms and two sleeve overlays (`assets/rig/`, described by `assets/rig/rig.json`). Each arm is a textured mesh skinned to two bones (shoulder to elbow, elbow to wrist) with an 80 px smoothstep blend around the elbow, so it bends in one smooth curve with no visible joint.
+## Doodle Lens (default)
+A Snapchat-lens style mode: your live camera is the animation, so every gesture and expression is 1:1.
+
+- **Doodle shader** (`src/render/lens.ts`, WebGL2): Kuwahara smoothing, XDoG ink lines, colour quantising, a saturation boost and static paper grain. Output is at most 720p (`LENS_MAX_HEIGHT`).
+- **Background:** the MediaPipe multiclass selfie segmenter (`selfie_multiclass_256x256.tflite`, self-hosted) cuts you out and `assets/bg/haunted.png` goes behind you. The mask edge is feathered.
+- **Costumes** (`assets/lens/lens.json`, `src/lens/accessories.ts`) are placed from the 478 face landmarks and smoothed with a One Euro filter, and fade out when no face is found:
+  - Fangs hang from the upper lip and show only while `jawOpen` is above 0.15 (they peek out when you talk), at 1.15 x the mouth width.
+  - The vampire collar sits under the chin, 2.4 x shoulder width when both shoulders are visible, else 3.2 x face width. It is drawn behind you.
+  - The ghost hood is scaled so its face oval is 1.15 x your face width and centred on your face oval.
+  - Hair clips sit above your screen-left temple at 0.35 x face width. All pieces rotate with the roll of your eye line.
+  - Layer order: background, collar, doodled person, everything else.
+- **Outfit buttons and the fog poof** change the accessory set (default: tulip clip, vampire: collar, fangs, bat clip, ghost: hood, ghost clip).
+- **Puppet** button (or `P`) switches to the puppet rig and back. The costume stays in sync.
+- **Recording** captures the lens composite (never the raw webcam image) in lens mode and the rig stage in puppet mode.
+- **Frame rate governor:** segmentation runs every frame until the smoothed rate drops under 24 fps, then every 2nd frame (the last mask is reused) and the shader passes drop from 0.75 to 0.5 of the lens size. They return above 40 fps after a 90 frame dwell, so they cannot flip-flop. See `LENS_*` in `src/config.ts`.
+- **Debug sliders:** press `D` for the debug panel. The Doodle lens group has live sliders for smoothing, levels, saturation, ink strength, ink threshold, grain and edge feather.
+- **Models:** face, hand and pose landmarkers plus the selfie segmenter, all fetched by `npm run fetch-models` and served from this site.
+- If WebGL2 or the lens art is unavailable, the app starts in Puppet mode. Set `LENS_MODE: false` in `src/config.ts` to start there on purpose.
+
+## Puppet mode: rig
+Puppet mode is a live 1:1 mirror. The character is cut into a body, two arms and two sleeve overlays (`assets/rig/`, described by `assets/rig/rig.json`). Each arm is a textured mesh skinned to two bones (shoulder to elbow, elbow to wrist) with an 80 px smoothstep blend around the elbow, so it bends in one smooth curve with no visible joint.
 
 - Arm angles come from MediaPipe pose landmarks every frame, mirrored like a selfie (your right hand moves the arm on the right of the screen), smoothed with a One Euro filter (min cutoff 1.0, beta 0.02). A bone whose elbow or wrist is not visible eases back to rest over 300 ms.
 - The body leans up to 8 degrees with your shoulder line (pivot at the feet) and bobs with your shoulder height. If your shoulders are out of frame (close-up selfie) the arms rest and only the face drives.
 - The face is continuous: the mouth opens with `jawOpen`, switches to O for `mouthFunnel` above 0.45 and to a smile for `mouthSmile` above 0.45, and each eye blinks on its own.
-- All three skins use rig mode, with the same outfit buttons and fog poof. Arms are drawn with WebGL; if WebGL or the rig art cannot load, the app falls back to the pose mode below.
+- All three skins work in puppet mode, with the same outfit buttons and fog poof. Arms are drawn with WebGL; if WebGL or the rig art cannot load, the app falls back to the pose mode below.
 - Set `RIG_MODE: false` in `src/config.ts` to use the original pose mode. Its code (`src/pose`, `src/tracking/features.ts`, `src/render/character.ts`) is kept.
 
 ## Pose mode (legacy)
@@ -52,14 +71,14 @@ npm run dev            # Vite dev server, usually http://localhost:5173
 | `npm run build` | `fetch-models`, a strict type check, then `vite build` into `dist/` |
 | `npm run preview` | Serves the built `dist/` |
 | `npm run lint` | ESLint (typescript-eslint, flat config) |
-| `npm test` | Vitest unit tests (manifest, classifier, hysteresis, eyes, visemes, transitions, recorder helpers) |
+| `npm test` | Vitest unit tests (manifest, classifier, hysteresis, eyes, visemes, transitions, recorder helpers, rig solver, lens math, accessory placement, lens.json) |
 
-Controls: keys `1` `2` `3` switch costume, `R` records (30 s max, 1080x1920 WebM or MP4 with mic audio), `C` shows the camera picture-in-picture, `D` shows the debug overlay (landmarks, pose scores, EAR, viseme).
+Controls: keys `1` `2` `3` switch costume, `P` toggles Puppet mode, `R` records (30 s max, WebM or MP4 with mic audio; the lens canvas size in lens mode, 1080x1920 in puppet mode), `C` shows the camera picture-in-picture, `D` shows the debug overlay (landmarks, pose scores, EAR, viseme).
 
 Deploy: `vercel.json` is set up for a static Vercel deploy (`npm run build`, output `dist/`). It also sends a `connect-src 'self'` Content-Security-Policy, so the browser blocks any request that is not to this site.
 
 ## Art
-All character art is Swapnil's doodle character (bold black outlines, big round eyes, pink tulip, hot pink + sunny yellow). Poses and face patches live in `assets/skins/<skin>/`, all on one canvas size and floor line. Rig cut-outs live in `assets/rig/` (`<skin>_body.png`, `<skin>_armL/R.png`, `<skin>_sleeveL/R.png`, `rig.json`).
+All character art is Swapnil's doodle character (bold black outlines, big round eyes, pink tulip, hot pink + sunny yellow). Doodle Lens costume pieces live in `assets/lens/` (read through `lens.json`) and the background in `assets/bg/haunted.png`. Poses and face patches live in `assets/skins/<skin>/`, all on one canvas size and floor line. Rig cut-outs live in `assets/rig/` (`<skin>_body.png`, `<skin>_armL/R.png`, `<skin>_sleeveL/R.png`, `rig.json`).
 
 | Skin | Poses | Eye patches | Mouth patches |
 |---|---|---|---|

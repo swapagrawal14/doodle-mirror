@@ -5,7 +5,7 @@ fileMatchPattern: "src/{render,rig,pose,face}/**/*.ts"
 
 # Animation rules
 
-Two modes exist. **Rig mode is the default** (`CONFIG.RIG_MODE = true`). The legacy pose mode (below, "Pose mode") stays in the code and runs only when `RIG_MODE` is false or when WebGL or the rig assets fail to load.
+Doodle Lens (see tech.md and product.md) is the default app mode. Behind its **Puppet** toggle, two puppet modes exist. **Rig mode is the puppet default** (`CONFIG.RIG_MODE = true`). The legacy pose mode (below, "Pose mode") stays in the code and runs only when `RIG_MODE` is false or when WebGL or the rig assets fail to load.
 
 ## Rig mode (default): live 1:1 mirror
 - Art: `assets/rig/rig.json`, per skin an armless body, two arm textures hanging straight down and two sleeve overlays. Use only this art; read it through `rig.json` and `BASE_URL`.
