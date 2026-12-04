@@ -3,7 +3,7 @@ import type { EyeState, Manifest, Rect, SkinId, Viseme } from '../assets/manifes
 import { buildArmMesh, deformArm, type ArmMesh } from '../rig/mesh';
 import type { RigManifest } from '../rig/manifest';
 import type { RigPose } from '../rig/solver';
-import type { RigSkinAssets, SkinAssets } from './asset-store';
+import type { FaceAssets, RigSkinAssets } from './asset-store';
 import { computeLayout, type CharacterLayout } from './layout';
 
 const TWO_PI = Math.PI * 2;
@@ -64,16 +64,22 @@ export class RigRenderer {
   private readonly layout: CharacterLayout;
   private readonly glCanvas: HTMLCanvasElement;
   private readonly gl: WebGLRenderingContext;
-  private readonly uM0: WebGLUniformLocation;
-  private readonly uM1: WebGLUniformLocation;
-  private readonly aPos: number;
-  private readonly aUv: number;
+  private program: WebGLProgram | null = null;
+  private uM0: WebGLUniformLocation | null = null;
+  private uM1: WebGLUniformLocation | null = null;
+  private aPos = 0;
+  private aUv = 0;
   private readonly skinRigs = new Map<SkinId, SkinRig>();
   private active: SkinRig | null = null;
-  private activeFace: SkinAssets | null = null;
+  private activeFace: FaceAssets | null = null;
   private skinId: SkinId = 'default';
+  private contextLost = false;
+  private disposed = false;
 
-  /** Throws when WebGL is unavailable; callers fall back to the legacy pose mode. */
+  /** Called when the GL context is lost or restored, so the caller can switch to the legacy draw and back. */
+  onContextChange: (() => void) | null = null;
+
+  /** Throws when WebGL is unavailable; callers fall back to the legacy pose mode. Nothing leaks on failure. */
   constructor(
     private readonly manifest: Manifest,
     private readonly rig: RigManifest,
@@ -85,11 +91,67 @@ export class RigRenderer {
     const gl = this.glCanvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false });
     if (!gl) throw new Error('WebGL is not available in this browser');
     this.gl = gl;
+    try {
+      this.initGl();
+    } catch (err) {
+      this.dispose();
+      throw err;
+    }
+    this.glCanvas.addEventListener('webglcontextlost', this.handleLost);
+    this.glCanvas.addEventListener('webglcontextrestored', this.handleRestored);
+  }
+
+  /** True while the browser has taken the GL context away. `draw` does nothing until it is restored. */
+  get lost(): boolean {
+    return this.contextLost;
+  }
+
+  private readonly handleLost = (e: Event): void => {
+    e.preventDefault(); // required, otherwise the browser never fires `webglcontextrestored`
+    this.contextLost = true;
+    this.onContextChange?.();
+  };
+
+  private readonly handleRestored = (): void => {
+    try {
+      this.initGl();
+      // GL objects died with the old context. Rebuild every prepared skin from the retained bitmaps.
+      for (const [id, entry] of this.skinRigs) entry.layers = this.buildLayers(id, entry.bitmaps);
+      this.contextLost = false;
+    } catch (err) {
+      console.warn('Could not rebuild the rig after a WebGL context loss, staying in the legacy mode', err);
+    }
+    this.onContextChange?.();
+  };
+
+  /** Releases every GL object and the context itself. Safe to call more than once. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.glCanvas.removeEventListener('webglcontextlost', this.handleLost);
+    this.glCanvas.removeEventListener('webglcontextrestored', this.handleRestored);
+    if (!this.contextLost) {
+      for (const entry of this.skinRigs.values()) this.deleteLayers(entry.layers);
+      if (this.program) this.gl.deleteProgram(this.program);
+    }
+    this.skinRigs.clear();
+    this.active = null;
+    this.program = null;
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+  }
+
+  private initGl(): void {
+    const gl = this.gl;
     const program = gl.createProgram();
     if (!program) throw new Error('Could not create a WebGL program');
-    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX_SRC));
-    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT_SRC));
+    this.program = program;
+    const vs = compile(gl, gl.VERTEX_SHADER, VERTEX_SRC);
+    const fs = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT_SRC);
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
     gl.linkProgram(program);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('Could not link the rig shader');
     const m0 = gl.getUniformLocation(program, 'u_m0');
     const m1 = gl.getUniformLocation(program, 'u_m1');
@@ -105,33 +167,51 @@ export class RigRenderer {
     gl.clearColor(0, 0, 0, 0);
   }
 
-  /** Builds the meshes and uploads textures for a skin. Call once per skin, before `setSkin`. */
+  /**
+   * Builds the meshes and uploads textures for a skin. Call once per skin, before `setSkin`. The bitmaps are
+   * kept for the life of the renderer because a restored GL context needs them uploaded again.
+   */
   prepareSkin(id: SkinId, bitmaps: RigSkinAssets): void {
-    if (this.skinRigs.has(id)) return;
+    if (this.skinRigs.has(id) || this.contextLost) return;
+    this.skinRigs.set(id, { bitmaps, layers: this.buildLayers(id, bitmaps) });
+  }
+
+  /** Allocates GL objects for one skin. If anything throws, what was allocated so far is released. */
+  private buildLayers(id: SkinId, bitmaps: RigSkinAssets): Layer[] {
     const skin = this.rig.skins[id];
     const layers: Layer[] = [];
-    for (const side of ['L', 'R'] as const) {
-      const arm = skin.arms[side];
-      const mesh = buildArmMesh(arm, CONFIG.RIG_MESH_COLS, CONFIG.RIG_MESH_ROWS, CONFIG.ELBOW_BLEND_PX);
-      layers.push(this.makeLayer(bitmaps.arms[side].arm, mesh, side));
+    try {
+      for (const side of ['L', 'R'] as const) {
+        const arm = skin.arms[side];
+        const mesh = buildArmMesh(arm, CONFIG.RIG_MESH_COLS, CONFIG.RIG_MESH_ROWS, CONFIG.ELBOW_BLEND_PX);
+        layers.push(this.makeLayer(bitmaps.arms[side].arm, mesh, side));
+      }
+      for (const side of ['L', 'R'] as const) {
+        const arm = skin.arms[side];
+        const [ox, oy] = arm.sleeve.origin;
+        const img = bitmaps.arms[side].sleeve;
+        const mesh = buildArmMesh({ ...arm, origin: [ox, oy], size: [img.width, img.height] }, 1, 1, CONFIG.ELBOW_BLEND_PX);
+        layers.push(this.makeLayer(img, mesh, null));
+      }
+    } catch (err) {
+      this.deleteLayers(layers);
+      throw err;
     }
-    for (const side of ['L', 'R'] as const) {
-      const arm = skin.arms[side];
-      const [ox, oy] = arm.sleeve.origin;
-      const img = bitmaps.arms[side].sleeve;
-      const mesh = buildArmMesh(
-        { ...arm, origin: [ox, oy], size: [img.width, img.height] },
-        1,
-        1,
-        CONFIG.ELBOW_BLEND_PX,
-      );
-      layers.push(this.makeLayer(img, mesh, null));
+    return layers;
+  }
+
+  private deleteLayers(layers: Layer[]): void {
+    const gl = this.gl;
+    for (const l of layers) {
+      gl.deleteTexture(l.texture);
+      gl.deleteBuffer(l.posBuf);
+      gl.deleteBuffer(l.uvBuf);
+      gl.deleteBuffer(l.idxBuf);
     }
-    this.skinRigs.set(id, { bitmaps, layers });
   }
 
   /** Switches skin. `faceAssets` holds the face patches of that skin. */
-  setSkin(id: SkinId, faceAssets: SkinAssets): void {
+  setSkin(id: SkinId, faceAssets: FaceAssets): void {
     const next = this.skinRigs.get(id);
     if (!next) throw new Error(`Rig skin "${id}" was not prepared`);
     this.active = next;
@@ -142,7 +222,7 @@ export class RigRenderer {
   draw(ctx: CanvasRenderingContext2D, pose: RigPose, nowMs: number): void {
     const rig = this.active;
     const faceAssets = this.activeFace;
-    if (!rig || !faceAssets) return;
+    if (!rig || !faceAssets || this.contextLost) return;
     const { scale, centreX, floorLineY } = this.layout;
     const c = this.manifest.canvas;
     const t = nowMs / 1000;
@@ -199,7 +279,7 @@ export class RigRenderer {
   }
 
   /** Face patches in rig image coordinates, anchored to the idle head so they move with the body. */
-  private drawFace(ctx: CanvasRenderingContext2D, assets: SkinAssets): void {
+  private drawFace(ctx: CanvasRenderingContext2D, assets: FaceAssets): void {
     const skin = this.manifest.skins[this.skinId];
     const head = skin.poses.idle.head;
     const k = head.size / skin.face.refSize;
@@ -223,22 +303,30 @@ export class RigRenderer {
     const posBuf = gl.createBuffer();
     const uvBuf = gl.createBuffer();
     const idxBuf = gl.createBuffer();
-    if (!texture || !posBuf || !uvBuf || !idxBuf) throw new Error('Could not allocate WebGL resources');
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    const positions = new Float32Array(mesh.rest);
-    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, positions, side ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, mesh.uv, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
-    return { texture, posBuf, uvBuf, idxBuf, indexCount: mesh.indices.length, positions, mesh: side ? mesh : null, side };
+    try {
+      if (!texture || !posBuf || !uvBuf || !idxBuf) throw new Error('Could not allocate WebGL resources');
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const positions = new Float32Array(mesh.rest);
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, positions, side ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, mesh.uv, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+      return { texture, posBuf, uvBuf, idxBuf, indexCount: mesh.indices.length, positions, mesh: side ? mesh : null, side };
+    } catch (err) {
+      if (texture) gl.deleteTexture(texture);
+      if (posBuf) gl.deleteBuffer(posBuf);
+      if (uvBuf) gl.deleteBuffer(uvBuf);
+      if (idxBuf) gl.deleteBuffer(idxBuf);
+      throw err;
+    }
   }
 }
 

@@ -48,10 +48,33 @@ describe('arm mesh', () => {
     }
   });
 
-  it('leaves the rest pose untouched', () => {
+  it('derives the rest bone angles from the joints (upper tilts right, forearm tilts left)', () => {
+    expect(mesh.restUpper).toBeCloseTo(Math.atan2(12.5, 139), 6);
+    expect((mesh.restUpper * 180) / Math.PI).toBeCloseTo(5.1, 1);
+    expect(mesh.restFore).toBeCloseTo(Math.atan2(-16.5, 139), 6);
+    expect((mesh.restFore * 180) / Math.PI).toBeCloseTo(-6.8, 1);
+  });
+
+  it('leaves the art untouched when the tracked angles equal the rest angles', () => {
+    const out = new Float32Array(mesh.rest.length);
+    deformArm(mesh, mesh.restUpper, mesh.restFore, out);
+    for (let i = 0; i < out.length; i++) expect(out[i]).toBeCloseTo(mesh.rest[i], 3);
+  });
+
+  it('rotates each bone by tracked minus rest angle, so a tracked angle of zero draws vertical bones', () => {
     const out = new Float32Array(mesh.rest.length);
     deformArm(mesh, 0, 0, out);
-    for (let i = 0; i < out.length; i++) expect(out[i]).toBeCloseTo(mesh.rest[i], 3);
+    const idx = (r: number, c: number): number => (r * 11 + c) * 2;
+    const turn = (r0: number, r1: number): number => {
+      const [p, q] = [idx(r0, 0), idx(r1, 10)];
+      const before = Math.atan2(mesh.rest[q + 1] - mesh.rest[p + 1], mesh.rest[q] - mesh.rest[p]);
+      const after = Math.atan2(out[q + 1] - out[p + 1], out[q] - out[p]);
+      return after - before;
+    };
+    // Rows above the band follow the upper bone, rows below it the forearm bone. Screen y points down, so
+    // the rotation seen by atan2 is the negative of the bone angle convention used by deformArm.
+    expect(turn(2, 6)).toBeCloseTo(mesh.restUpper, 5);
+    expect(turn(32, 38)).toBeCloseTo(mesh.restFore, 5);
   });
 
   it('rotating the upper arm +90 swings the elbow to the screen right of the shoulder', () => {
@@ -82,7 +105,7 @@ describe('arm mesh', () => {
 
   it('is rigid on each side of the blend band', () => {
     const out = new Float32Array(mesh.rest.length);
-    deformArm(mesh, 0, Math.PI / 2, out);
+    deformArm(mesh, mesh.restUpper, Math.PI / 2, out);
     // Above the band the arm does not move; the rows near the hand rotate about the elbow.
     for (let i = 0; i < 11; i++) expect(out[i * 2]).toBeCloseTo(mesh.rest[i * 2], 3);
     const hand = (40 * 11 + 5) * 2;

@@ -19,6 +19,9 @@ export interface SkinAssets {
   mouths: Record<Viseme, ImageBitmap>;
 }
 
+/** The face patches of a skin, all that rig mode needs from the legacy art. */
+export type FaceAssets = Pick<SkinAssets, 'id' | 'eyes' | 'mouths'>;
+
 /** Decoded cut-out layers of one skin for rig mode. */
 export interface RigSkinAssets {
   body: ImageBitmap;
@@ -49,6 +52,32 @@ export class AssetStore {
       this.skins.set(id, p);
     }
     return p;
+  }
+
+  private readonly faces = new Map<SkinId, Promise<FaceAssets>>();
+
+  /** Eye and mouth patches only, without decoding the eight legacy poses. Used by rig mode. */
+  loadFace(id: SkinId): Promise<FaceAssets> {
+    const full = this.skins.get(id);
+    if (full) return full;
+    let p = this.faces.get(id);
+    if (!p) {
+      p = this.decodeFace(id);
+      p.catch(() => this.faces.delete(id));
+      this.faces.set(id, p);
+    }
+    return p;
+  }
+
+  private async decodeFace(id: SkinId): Promise<FaceAssets> {
+    const skin = this.manifest.skins[id];
+    const eyes = {} as Record<EyeState, ImageBitmap>;
+    const mouths = {} as Record<Viseme, ImageBitmap>;
+    await Promise.all([
+      ...EYE_STATES.map(async (e) => void (eyes[e] = await decode(skin.face.eyes[e].file))),
+      ...VISEMES.map(async (v) => void (mouths[v] = await decode(skin.face.mouths[v].file))),
+    ]);
+    return { id, eyes, mouths };
   }
 
   private rigManifest: Promise<RigManifest> | null = null;

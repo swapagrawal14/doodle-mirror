@@ -4,7 +4,7 @@ import { EyeTracker } from './face/eyes';
 import { VisemeTracker } from './face/visemes';
 import { createScores, scorePoses } from './pose/classifier';
 import { Hysteresis } from './pose/hysteresis';
-import { AssetStore } from './render/asset-store';
+import { AssetStore, type FaceAssets, type SkinAssets } from './render/asset-store';
 import { Background } from './render/background';
 import { Character } from './render/character';
 import { RigRenderer } from './render/rig';
@@ -54,9 +54,13 @@ async function boot(): Promise<void> {
       rig.setSkin('default', skin);
     } catch (err) {
       console.warn('Rig mode unavailable, using the legacy pose mode', err);
+      rig?.dispose();
       rig = null;
     }
   }
+
+  /** The rig draws only while it exists and its WebGL context is alive. Otherwise the legacy character draws. */
+  const rigActive = (): boolean => rig !== null && !rig.lost;
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const applyMotion = (): void => {
@@ -118,37 +122,49 @@ async function boot(): Promise<void> {
     if (id === activeSkin) return;
     const token = ++swapToken;
     let target = id;
-    let next;
+    // Rig mode needs only the face patches; the legacy character needs the full skin.
+    const r = rigActive() ? rig : null;
+    const load = (sid: SkinId): Promise<FaceAssets> => (r ? assets.loadFace(sid) : assets.loadSkin(sid));
+    let next: FaceAssets;
     try {
-      next = await assets.loadSkin(id);
+      next = await load(id);
     } catch (err) {
       console.warn(`Skin "${id}" failed to load, falling back to default`, err);
       target = 'default';
-      next = await assets.loadSkin('default');
+      next = await load('default');
     }
     if (token !== swapToken || target === activeSkin) {
       controls.setSkin(activeSkin);
       return;
     }
-    if (rig) {
+    if (r) {
       try {
-        rig.prepareSkin(target, await assets.loadRigSkin(target));
-        rig.setSkin(target, next);
+        r.prepareSkin(target, await assets.loadRigSkin(target));
+        if (token !== swapToken) {
+          controls.setSkin(activeSkin);
+          return;
+        }
+        r.setSkin(target, next);
       } catch (err) {
         console.warn(`Rig skin "${target}" failed to load, keeping the current skin`, err);
         controls.setSkin(activeSkin);
         return;
       }
+    } else {
+      character.setSkin(next as SkinAssets);
     }
-    character.setSkin(next);
     activeSkin = target;
     controls.setSkin(target);
     background.poof(layout.centreX, layout.floorLineY - (manifest.canvas.floorY * layout.scale) / 2, performance.now());
   };
   // Decode the other skins in the idle moment so swaps are instant.
   for (const id of ['vampire', 'ghost'] as const) {
-    assets.loadSkin(id).catch(() => undefined);
-    if (rig) assets.loadRigSkin(id).catch(() => undefined);
+    if (rig) {
+      assets.loadFace(id).catch(() => undefined);
+      assets.loadRigSkin(id).catch(() => undefined);
+    } else {
+      assets.loadSkin(id).catch(() => undefined);
+    }
   }
 
   const eyes = new EyeTracker();
@@ -189,11 +205,31 @@ async function boot(): Promise<void> {
     r.draw(stage.ctx, pose, now);
   };
 
+  // On context loss the legacy character takes over, so give it the full skin that is on screen. On restore
+  // the rig may be showing an older skin than the one chosen meanwhile, so select the current one again.
+  if (rig) {
+    const r = rig;
+    r.onContextChange = () => {
+      if (r.lost) {
+        const id = activeSkin;
+        assets.loadSkin(id).then((full) => character.setSkin(full), () => undefined);
+      } else {
+        const id = activeSkin;
+        Promise.all([assets.loadRigSkin(id), assets.loadFace(id)])
+          .then(([bitmaps, face]) => {
+            r.prepareSkin(id, bitmaps);
+            r.setSkin(id, face);
+          })
+          .catch((err: unknown) => console.warn('Could not reselect the rig skin after a context restore', err));
+      }
+    };
+  }
+
   const render = (now: number): void => {
-    if (!rig && !tracking) character.setFace(eyes.update(null, now), 'M', false);
+    if (!rigActive() && !tracking) character.setFace(eyes.update(null, now), 'M', false);
     const { ctx } = stage;
     background.draw(ctx, now);
-    if (rig) driveRig(rig, now);
+    if (rig && rigActive()) driveRig(rig, now);
     else character.draw(ctx, now);
     background.drawPoof(ctx, now);
     requestAnimationFrame(render);
@@ -213,7 +249,7 @@ async function boot(): Promise<void> {
         const result = tracker.detect(video, now);
         aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
         latest = result;
-        if (rig) {
+        if (rig && rigActive()) {
           debug.update({ result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
           return;
         }

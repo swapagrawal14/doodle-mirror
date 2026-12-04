@@ -15,6 +15,9 @@ export interface ArmMesh {
   /** Rig canvas position of the shoulder and elbow pivots. */
   shoulder: readonly [number, number];
   elbow: readonly [number, number];
+  /** Angle from straight down (positive toward screen right) of the upper arm and forearm bones in the art. */
+  restUpper: number;
+  restFore: number;
 }
 
 /**
@@ -67,21 +70,26 @@ export function buildArmMesh(arm: RigArm, cols: number, rows: number, blendPx: n
     indices,
     shoulder: [ox + arm.shoulder[0], oy + arm.shoulder[1]],
     elbow: [ox + arm.elbow[0], oy + arm.elbow[1]],
+    restUpper: Math.atan2(arm.elbow[0] - arm.shoulder[0], arm.elbow[1] - arm.shoulder[1]),
+    restFore: Math.atan2(arm.wrist[0] - arm.elbow[0], arm.wrist[1] - arm.elbow[1]),
   };
 }
 
 /**
  * Writes deformed vertex positions into `out`. `upper` and `fore` are absolute angles from straight down
- * (positive toward screen right). Bone 1 rotates about the shoulder; bone 2 is bone 1 applied to the
+ * (positive toward screen right). The art's bones are slightly tilted at rest, so each bone is rotated by
+ * its angle minus its rest angle, which makes the drawn bone point exactly along the tracked angle. Bone 1 rotates about the shoulder; bone 2 is bone 1 applied to the
  * elbow, then rotated about the elbow. Each vertex blends the two results by its weight.
  */
 export function deformArm(mesh: ArmMesh, upper: number, fore: number, out: Float32Array): void {
   const [sx, sy] = mesh.shoulder;
   const [ex, ey] = mesh.elbow;
-  const c1 = Math.cos(upper);
-  const s1 = Math.sin(upper);
-  const c2 = Math.cos(fore);
-  const s2 = Math.sin(fore);
+  const du = upper - mesh.restUpper;
+  const df = fore - mesh.restFore;
+  const c1 = Math.cos(du);
+  const s1 = Math.sin(du);
+  const c2 = Math.cos(df);
+  const s2 = Math.sin(df);
   // Elbow after bone 1 (rotation about the shoulder, positive toward screen right).
   const dx = ex - sx;
   const dy = ey - sy;
