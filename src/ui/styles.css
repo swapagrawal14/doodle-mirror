@@ -412,3 +412,12 @@ a:focus-visible {
     animation: none !important;
   }
 }
+
+.look-control {
+  align-items: center;
+}
+
+.look-caption {
+  font-weight: 700;
+  color: #fff;
+}
