@@ -175,22 +175,72 @@ export const CONFIG = {
   LENS_RES_RAISE_DWELL_FRAMES: 240,
   /** Smoothing and ink passes run at this fraction of the lens size. Lower it on slow phones. */
   LENS_SCALE: 0.75,
-  /** Kuwahara radius in pass pixels (0 = off, max 4). */
-  LENS_SMOOTH_RADIUS: 2,
-  /** Colour levels per channel after quantising. */
-  LENS_LEVELS: 6,
-  /** Saturation multiplier before quantising (1 = unchanged). */
-  LENS_SATURATION: 1.25,
-  /** Ink line strength 0..1. */
-  LENS_INK_STRENGTH: 0.9,
-  /** Difference of Gaussians threshold: higher means fewer, bolder lines. */
-  LENS_INK_THRESHOLD: 0.3,
-  /** XDoG gain applied to the difference of Gaussians before thresholding. */
+  /** Flat tone multipliers per band, dark to light, for 3 and 4 band looks (all at most 1 so the bright band is the pure hue). */
+  LENS_BAND_TONES: {
+    3: [0.62, 0.84, 1],
+    4: [0.58, 0.76, 0.9, 1],
+  } as Readonly<Record<3 | 4, readonly number[]>>,
+  /** Luma range stretched to 0..1 before the band split, so faces fill all the bands. */
+  LENS_LUMA_LO: 0.1,
+  LENS_LUMA_HI: 0.88,
+  /** Pixels darker than this luma get the dark multiplier, so black hair and shadows stay near black. */
+  LENS_DARK_LUMA: 0.12,
+  LENS_DARK_MUL: 0.4,
+  /** Band edge transition width in output pixels (crisp, not a gradient). */
+  LENS_BAND_EDGE_PX: 1.5,
+  /** Three looks. Even `low` keeps flat bands and an ink line of at least 2 css px. */
+  LENS_INTENSITY_PRESETS: {
+    low: { bands: 4, saturation: 1.25, inkPx: 2, inkStrength: 0.85, wobbleAmpPx: 0.8, grain: 0.1, vignette: 0.25, skinWarm: 0.05 },
+    medium: { bands: 4, saturation: 1.4, inkPx: 3, inkStrength: 0.95, wobbleAmpPx: 1.1, grain: 0.14, vignette: 0.35, skinWarm: 0.07 },
+    strong: { bands: 3, saturation: 1.55, inkPx: 3.5, inkStrength: 1, wobbleAmpPx: 1.5, grain: 0.18, vignette: 0.45, skinWarm: 0.09 },
+  } as Readonly<
+    Record<
+      'low' | 'medium' | 'strong',
+      { bands: 3 | 4; saturation: number; inkPx: number; inkStrength: number; wobbleAmpPx: number; grain: number; vignette: number; skinWarm: number }
+    >
+  >,
+  /** Legacy XDoG gain and sharpness, kept for the inkAmount helper. */
   LENS_INK_GAIN: 8,
-  /** XDoG tanh sharpness: higher gives harder, pen-like line edges. */
   LENS_INK_SHARPNESS: 6,
-  /** Paper grain amplitude 0..1 (very subtle). */
-  LENS_GRAIN: 0.03,
+  /** The ink line boils (changes shape) this many times a second. */
+  LENS_WOBBLE_HZ: 4,
+  /** Number of distinct wobble patterns cycled by the boil. */
+  LENS_WOBBLE_VARIANTS: 3,
+  /** Wobble noise cells per lens height. */
+  LENS_WOBBLE_FREQ: 9,
+  /** Ink colour (near black, slightly purple). */
+  LENS_INK_COLOR: [0.047, 0.039, 0.063] as readonly number[],
+  /** Luma edge strength range that maps to no ink .. full ink. */
+  LENS_INK_EDGE_LO: 0.08,
+  LENS_INK_EDGE_HI: 0.22,
+  /** Skin tones never go darker than this band tone, so faces stay warm and clean. */
+  LENS_SKIN_MIN_TONE: 0.76,
+  /** Skin saturation is capped to this multiplier (no orange faces). */
+  LENS_SKIN_MAX_SAT: 1.2,
+  /** Face landmark ink strokes (lens/face-ink.ts). Widths are multiples of the lens ink width. */
+  FACE_INK_JAW_WIDTH: 1,
+  FACE_INK_BROW_WIDTH: 1.15,
+  FACE_INK_EYE_WIDTH: 1.15,
+  FACE_INK_NOSE_WIDTH: 0.8,
+  FACE_INK_LIP_WIDTH: 0.9,
+  /** Stroke point wobble in css px (before pxScale). */
+  FACE_INK_WOBBLE_PX: 0.9,
+  /** Alpha of the face strokes. */
+  FACE_INK_ALPHA: 0.92,
+  /** One Euro settings of the stroke points. */
+  FACE_INK_MIN_CUTOFF: 2.5,
+  FACE_INK_BETA: 0.08,
+  /** Face stroke fade in and out time in ms. */
+  FACE_INK_FADE_MS: 200,
+  /** Vignette: normalised distance (centre 0, corner 1) where it starts and where it is full. */
+  LENS_VIGNETTE_START: 0.45,
+  LENS_VIGNETTE_END: 1,
+  /** Paper tints: warm brown vignette, cream and brown grain flecks. */
+  LENS_VIGNETTE_COLOR: [0.2, 0.1, 0.05] as readonly number[],
+  LENS_GRAIN_LIGHT: [1, 0.96, 0.85] as readonly number[],
+  LENS_GRAIN_DARK: [0.25, 0.14, 0.08] as readonly number[],
+  /** Grain fibre noise size in css px. */
+  LENS_GRAIN_FIBRE_PX: 6,
   /** Person mask edge feather in output pixels. */
   LENS_FEATHER_PX: 2,
   /** Segmentation runs every frame until the frame rate drops under this, then every 2nd frame. */

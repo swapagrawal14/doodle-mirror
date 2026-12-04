@@ -1,14 +1,26 @@
 import { describe, expect, it } from 'vitest';
+import { CONFIG } from '../../src/config';
 import {
+  bandSoftHalf,
+  bandTone,
   boostSaturation,
+  celColour,
   coverUv,
   defaultLensParams,
   featherHalfWidth,
+  grainValue,
   inkAmount,
+  inkWidthCanvasPx,
   lensSize,
   outputSize,
   passSize,
   quantise,
+  skinAmount,
+  toneBand,
+  vignetteAmount,
+  wobbleFrame,
+  wobbleOffset,
+  wobbleSeed,
 } from '../../src/render/lens-math';
 
 describe('lensSize', () => {
@@ -97,7 +109,8 @@ describe('coverUv', () => {
 
 describe('defaultLensParams', () => {
   it('comes from CONFIG', () => {
-    expect(defaultLensParams().levels).toBe(6);
+    expect(defaultLensParams().bands).toBe(3);
+    expect(defaultLensParams().inkPx).toBe(3.5);
   });
 });
 
@@ -140,5 +153,95 @@ describe('outputSize', () => {
   it('survives an unknown video size', () => {
     const o = outputSize(0, 0, 300, 400, 1, 1);
     expect(o.w).toBeGreaterThan(0);
+  });
+});
+
+describe('cel look maths', () => {
+  const tones4 = CONFIG.LENS_BAND_TONES[4];
+  const tones3 = CONFIG.LENS_BAND_TONES[3];
+  it('toneBand is flat inside a band and steps at the edges', () => {
+    expect(toneBand(0.1, 4, tones4)).toBe(tones4[0]);
+    expect(toneBand(0.3, 4, tones4)).toBe(tones4[1]);
+    expect(toneBand(0.6, 4, tones4)).toBe(tones4[2]);
+    expect(toneBand(0.9, 4, tones4)).toBe(tones4[3]);
+    expect(toneBand(0.5, 3, tones3)).toBe(tones3[1]);
+  });
+  it('a soft edge blends over the requested width only', () => {
+    const soft = bandSoftHalf(1 / 100, 1.5); // luma changes 0.01 per px
+    expect(soft).toBeCloseTo(0.0075);
+    expect(toneBand(0.25 - soft * 1.01, 4, tones4)).toBe(tones4[0]);
+    expect(toneBand(0.25 + soft * 1.01, 4, tones4)).toBe(tones4[1]);
+    const mid = toneBand(0.25, 4, tones4, soft);
+    expect(mid).toBeGreaterThan(tones4[0]);
+    expect(mid).toBeLessThan(tones4[1]);
+  });
+  it('bandTone clamps its index', () => {
+    expect(bandTone(-3, 3)).toBe(CONFIG.LENS_BAND_TONES[3][0]);
+    expect(bandTone(9, 3)).toBe(CONFIG.LENS_BAND_TONES[3][2]);
+  });
+  it('skinAmount likes warm skin colours and rejects blue, grey and green', () => {
+    expect(skinAmount(0.9, 0.7, 0.55)).toBeGreaterThan(0.8);
+    expect(skinAmount(0.3, 0.5, 0.9)).toBe(0);
+    expect(skinAmount(0.5, 0.5, 0.5)).toBe(0);
+    expect(skinAmount(0.2, 0.9, 0.3)).toBe(0);
+  });
+  it('celColour lifts skin to the floor tone and warms it', () => {
+    const preset = { bands: 3, saturation: 1.55, skinWarm: 0.09 };
+    const shadowSkin = celColour([0.4, 0.28, 0.22], preset);
+    const peak = Math.max(...shadowSkin);
+    expect(peak).toBeGreaterThanOrEqual(CONFIG.LENS_SKIN_MIN_TONE - 1e-6);
+    expect(shadowSkin[0]).toBeGreaterThan(shadowSkin[2]);
+  });
+  it('celColour keeps near black dark and gives flat colour per band', () => {
+    const preset = { bands: 4, saturation: 1.4, skinWarm: 0.07 };
+    const black = celColour([0.03, 0.03, 0.04], preset);
+    expect(Math.max(...black)).toBeLessThan(0.5);
+    const a = celColour([0.2, 0.5, 0.9], preset);
+    const b = celColour([0.21, 0.52, 0.93], preset);
+    for (let i = 0; i < 3; i++) expect(Math.abs(a[i] - b[i])).toBeLessThan(0.05);
+  });
+  it('wobbleFrame steps hz times a second and wobbleSeed cycles', () => {
+    expect(wobbleFrame(0, 4)).toBe(0);
+    expect(wobbleFrame(249, 4)).toBe(0);
+    expect(wobbleFrame(250, 4)).toBe(1);
+    expect(wobbleFrame(1000, 4)).toBe(4);
+    expect(wobbleSeed(0, 3)).toBe(0);
+    expect(wobbleSeed(4, 3)).toBe(1);
+    expect(wobbleSeed(-1, 3)).toBe(2);
+  });
+  it('wobbleOffset is deterministic, bounded by the amplitude and differs between seeds', () => {
+    const a = wobbleOffset(0.3, 0.4, 0.75, 1, 1.5);
+    const b = wobbleOffset(0.3, 0.4, 0.75, 1, 1.5);
+    expect(a).toEqual(b);
+    const c = wobbleOffset(0.3, 0.4, 0.75, 2, 1.5);
+    expect(c).not.toEqual(a);
+    for (let i = 0; i < 50; i++) {
+      const o = wobbleOffset(i / 50, (i * 7) % 50 / 50, 0.75, i % 3, 1.5);
+      expect(Math.abs(o[0])).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(o[1])).toBeLessThanOrEqual(1.5);
+    }
+  });
+  it('vignetteAmount is 0 in the middle and grows to the strength at the corner', () => {
+    expect(vignetteAmount(0, 0.45, 1, 0.4)).toBe(0);
+    expect(vignetteAmount(1, 0.45, 1, 0.4)).toBeCloseTo(0.4);
+    expect(vignetteAmount(0.7, 0.45, 1, 0.4)).toBeGreaterThan(0);
+    expect(vignetteAmount(0.7, 0.45, 1, 0.4)).toBeLessThan(0.4);
+  });
+  it('grainValue stays in -1..1 and has real spread', () => {
+    let min = 1;
+    let max = -1;
+    for (let y = 0; y < 40; y++) {
+      for (let x = 0; x < 40; x++) {
+        const g = grainValue(x, y);
+        min = Math.min(min, g);
+        max = Math.max(max, g);
+      }
+    }
+    expect(min).toBeGreaterThanOrEqual(-1);
+    expect(max).toBeLessThanOrEqual(1);
+    expect(max - min).toBeGreaterThan(1.2);
+  });
+  it('inkWidthCanvasPx scales css px by pxScale', () => {
+    expect(inkWidthCanvasPx(3, 2)).toBe(6);
   });
 });

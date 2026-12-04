@@ -1,27 +1,187 @@
 // Pure helpers for the Doodle Lens shader. The GLSL in lens.ts mirrors these, so the maths is testable without WebGL.
 import { CONFIG } from '../config';
 
-/** Strength sliders, shown in the debug panel only. Defaults come from CONFIG. */
+/** Look settings. The three intensity presets set them (lens/intensity.ts), the debug sliders edit them live. */
 export interface LensParams {
-  smoothRadius: number;
-  levels: number;
+  /** Flat tone bands, 3 or 4. */
+  bands: number;
   saturation: number;
+  /** Ink line width in css px (2 to 4). */
+  inkPx: number;
   inkStrength: number;
-  inkThreshold: number;
+  /** Wobble displacement of the ink in css px. */
+  wobbleAmpPx: number;
+  /** Paper grain amplitude 0..1 and vignette strength 0..1 (the paper overlay). */
   grain: number;
+  vignette: number;
+  /** How much skin shifts toward warm red. */
+  skinWarm: number;
   featherPx: number;
 }
 
 export function defaultLensParams(): LensParams {
-  return {
-    smoothRadius: CONFIG.LENS_SMOOTH_RADIUS,
-    levels: CONFIG.LENS_LEVELS,
-    saturation: CONFIG.LENS_SATURATION,
-    inkStrength: CONFIG.LENS_INK_STRENGTH,
-    inkThreshold: CONFIG.LENS_INK_THRESHOLD,
-    grain: CONFIG.LENS_GRAIN,
-    featherPx: CONFIG.LENS_FEATHER_PX,
-  };
+  const p = CONFIG.LENS_INTENSITY_PRESETS.strong;
+  return { ...p, featherPx: CONFIG.LENS_FEATHER_PX };
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+export function smoothstep(a: number, b: number, x: number): number {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+}
+
+/** Ink line width in canvas pixels for a width in css pixels. */
+export function inkWidthCanvasPx(inkPx: number, pxScale: number): number {
+  return inkPx * pxScale;
+}
+
+/** Tone multiplier of band `index` (clamped) for a `bands` band look. */
+export function bandTone(index: number, bands: number, tones: readonly number[] = CONFIG.LENS_BAND_TONES[bands === 4 ? 4 : 3]): number {
+  const i = Math.min(bands - 1, Math.max(0, Math.floor(index)));
+  return tones[Math.min(tones.length - 1, i)];
+}
+
+/**
+ * Flat tone for luma `l` (0..1): `bands` equal bands, each one fixed tone. `softL` is the half width of the smoothstep at
+ * each band edge in luma units (0 = hard step). The shader sets it from fwidth so edges are about LENS_BAND_EDGE_PX wide.
+ */
+export function toneBand(l: number, bands: number, tones: readonly number[], softL = 0): number {
+  const n = bands === 4 ? 4 : 3;
+  let tone = bandTone(0, n, tones);
+  for (let k = 1; k < n; k++) {
+    const edge = k / n;
+    const t = softL > 0 ? smoothstep(edge - softL, edge + softL, l) : l >= edge ? 1 : 0;
+    tone += t * (bandTone(k, n, tones) - bandTone(k - 1, n, tones));
+  }
+  return tone;
+}
+
+/** Luma stretch applied before the band split. */
+export function bandInput(luma: number): number {
+  return clamp01((luma - CONFIG.LENS_LUMA_LO) / (CONFIG.LENS_LUMA_HI - CONFIG.LENS_LUMA_LO));
+}
+
+/** Half width in luma units of a band edge that is `edgePx` pixels wide where luma changes by `lumaPerPx` per pixel. */
+export function bandSoftHalf(lumaPerPx: number, edgePx: number = CONFIG.LENS_BAND_EDGE_PX): number {
+  return Math.max(1e-4, Math.abs(lumaPerPx)) * edgePx * 0.5;
+}
+
+/** Skin-likeness 0..1 of a colour: warm hue (red to orange), moderate saturation, not too dark. */
+export function skinAmount(r: number, g: number, b: number): number {
+  if (!(r >= g && r >= b)) return 0;
+  const d = r - Math.min(g, b);
+  if (d < 1e-4 || r < 1e-4) return 0;
+  const sat = d / r;
+  const hue = (60 * Math.max(0, g - b)) / d;
+  const hueW = 1 - smoothstep(35, 55, hue);
+  const satW = smoothstep(0.1, 0.2, sat) * (1 - smoothstep(0.55, 0.75, sat));
+  const valW = smoothstep(0.25, 0.4, r);
+  return hueW * satW * valW;
+}
+
+export function luma(r: number, g: number, b: number): number {
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+/**
+ * Cel colour of a smoothed camera colour: saturate (less on skin), take the pure hue (largest channel 1), then set its
+ * value to the flat tone of its luma band. Skin is lifted to LENS_SKIN_MIN_TONE and warmed. Mirrors COMPOSE_FRAG in lens.ts.
+ * `softL` is the band edge half width (see toneBand).
+ */
+export function celColour(
+  rgb: readonly [number, number, number],
+  preset: Pick<LensParams, 'bands' | 'saturation' | 'skinWarm'>,
+  softL = 0,
+): [number, number, number] {
+  const skin = skinAmount(rgb[0], rgb[1], rgb[2]);
+  const sat = preset.saturation + (Math.min(preset.saturation, CONFIG.LENS_SKIN_MAX_SAT) - preset.saturation) * skin;
+  // Saturate without clamping the top: the hue is normalised by its largest channel below, so bright colours keep their hue.
+  const l0 = luma(rgb[0], rgb[1], rgb[2]);
+  const c = [Math.max(0, l0 + (rgb[0] - l0) * sat), Math.max(0, l0 + (rgb[1] - l0) * sat), Math.max(0, l0 + (rgb[2] - l0) * sat)];
+  const l = luma(c[0], c[1], c[2]);
+  const bands = preset.bands === 4 ? 4 : 3;
+  const tones = CONFIG.LENS_BAND_TONES[bands];
+  let tone = toneBand(bandInput(l), bands, tones, softL);
+  tone += (Math.max(tone, CONFIG.LENS_SKIN_MIN_TONE) - tone) * skin;
+  const dark = 1 - smoothstep(CONFIG.LENS_DARK_LUMA - 0.02, CONFIG.LENS_DARK_LUMA + 0.02, l);
+  tone *= 1 - dark * (1 - CONFIG.LENS_DARK_MUL) * (1 - skin);
+  const mx = Math.max(c[0], c[1], c[2], 1e-3);
+  const w = preset.skinWarm * skin;
+  return [
+    clamp01((c[0] / mx) * tone * (1 + w)),
+    clamp01((c[1] / mx) * tone),
+    clamp01((c[2] / mx) * tone * (1 - w)),
+  ];
+}
+
+/** Number of the boil frame at `nowMs`: it steps `hz` times a second and is constant in between. */
+export function wobbleFrame(nowMs: number, hz: number = CONFIG.LENS_WOBBLE_HZ): number {
+  return Math.floor((nowMs / 1000) * hz);
+}
+
+/** Pattern index (0..variants-1) of a boil frame. */
+export function wobbleSeed(frame: number, variants: number = CONFIG.LENS_WOBBLE_VARIANTS): number {
+  const n = Math.max(1, Math.floor(variants));
+  return ((frame % n) + n) % n;
+}
+
+function fract(v: number): number {
+  return v - Math.floor(v);
+}
+
+/** Same hash as the GLSL `hash21` in lens.ts. */
+export function hash21(x: number, y: number): number {
+  return fract(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453);
+}
+
+/** Smooth value noise in 0..1. Same as the GLSL `vnoise`. */
+export function valueNoise(x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash21(ix, iy);
+  const b = hash21(ix + 1, iy);
+  const c = hash21(ix, iy + 1);
+  const d = hash21(ix + 1, iy + 1);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+/**
+ * Wobble displacement in px at normalised position (u, v) for a boil pattern `seed`. `aspect` is width / height.
+ * Mirrored by `wobble()` in lens.ts. `out` receives dx, dy (no allocation when given).
+ */
+export function wobbleOffset(
+  u: number,
+  v: number,
+  aspect: number,
+  seed: number,
+  ampPx: number,
+  out: [number, number] = [0, 0],
+  freq: number = CONFIG.LENS_WOBBLE_FREQ,
+): [number, number] {
+  const px = u * aspect * freq + seed * 37.7;
+  const py = v * freq + seed * 19.3;
+  out[0] = (valueNoise(px, py) - 0.5) * 2 * ampPx;
+  out[1] = (valueNoise(px + 5.2, py + 1.3) - 0.5) * 2 * ampPx;
+  return out;
+}
+
+/** Vignette strength 0..1 at normalised distance `dist` from the centre (corner = 1). */
+export function vignetteAmount(dist: number, start: number, end: number, strength: number): number {
+  return clamp01(strength) * smoothstep(start, end, dist);
+}
+
+/** Paper grain at a pixel: -1..1, fine per pixel noise plus soft fibres of `fibrePx` pixels. Mirrors `grain()` in lens.ts. */
+export function grainValue(x: number, y: number, fibrePx: number = CONFIG.LENS_GRAIN_FIBRE_PX, cell = 1): number {
+  const fine = hash21(Math.floor(x / cell), Math.floor(y / cell)) * 2 - 1;
+  const fibre = valueNoise(x / fibrePx, y / (fibrePx * 3)) * 2 - 1;
+  return Math.max(-1, Math.min(1, fine * 0.7 + fibre * 0.5));
 }
 
 /** Canvas size: the video aspect, never taller than `maxHeight`, even numbers. */
