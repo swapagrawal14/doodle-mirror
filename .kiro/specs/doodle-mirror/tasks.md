@@ -17,7 +17,7 @@ Scope cuts for the deadline are listed at the bottom; do not build them unless e
   - Start screen: idle character, privacy line, "Start mirror"; camera only on click; denied/unavailable message; loading indicator
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 2.1, 2.2, 2.3, 2.4, 2.5_
 
-- [ ] 3. Features, pose classifier and hysteresis
+- [x] 3. Features, pose classifier and hysteresis
   - `src/tracking/features.ts` (normalised by shoulder width, wrist-speed ring buffer, finger extension)
   - One smoothstep scoring function per pose + idle fallback; synthetic fixtures in `tests/fixtures/poses/`, each fixture scores its own pose highest
   - Hysteresis: switch margin + confirm frames, minimum hold, lost person → idle after 0.5 s; tests: jitter never flips, steady candidate switches, response within 400 ms at 30 fps

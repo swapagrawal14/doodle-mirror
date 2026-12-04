@@ -109,3 +109,69 @@ export const CONFIG = {
 } as const;
 
 export type Config = typeof CONFIG;
+
+/** Feature extraction and pose scoring tunables (units: shoulder widths, origin at shoulder midpoint, y down). */
+export const POSE_CONFIG = {
+  /** Shoulder landmarks below this visibility mean no usable person. */
+  MIN_SHOULDER_VISIBILITY: 0.5,
+  /** Wrist below this visibility is treated as hanging down out of frame. */
+  MIN_WRIST_VISIBILITY: 0.3,
+  /** Face width fallback when ears are not visible. */
+  FACE_WIDTH_DEFAULT: 0.6,
+  /** Hand wrist must be this close to a pose wrist to be matched to it. */
+  HAND_MATCH_DISTANCE: 0.8,
+  /** Finger counts as extended when tip-to-wrist > pip-to-wrist * this. */
+  FINGER_EXTENDED_RATIO: 1.12,
+  /** Thumb counts as extended when tip is this much farther than the ip from the pinky base. */
+  THUMB_EXTENDED_RATIO: 1.1,
+  /** Thumb tip must be above the index base by this fraction of hand size for thumbs_up. */
+  THUMB_UP_LIFT: 0.35,
+
+  /** Wrist height above nose (hands_up) ramp. */
+  HANDS_UP_RAMP: [0.1, 0.7],
+  /** Lateral wrist distance from centre (open_arms) ramp. */
+  OPEN_ARMS_LATERAL_RAMP: [1.0, 1.8],
+  /** Wrist higher than this above the shoulder line is not "level" for open_arms. */
+  OPEN_ARMS_LEVEL_RAMP: [0.3, 0.9],
+  /** Wrist lower than this below the shoulder line is not "level" for open_arms. */
+  OPEN_ARMS_LOW_RAMP: [1.0, 1.8],
+  /** Outward wrist reach beyond the shoulder (shoulder widths) for point. */
+  POINT_REACH_RAMP: [0.6, 1.2],
+  /** Wrist height above the shoulder line where point stops counting. */
+  POINT_HIGH_RAMP: [0.6, 1.2],
+  /** Wrist height below the shoulder line where point stops counting. */
+  POINT_LOW_RAMP: [0.6, 1.2],
+  /** Other wrist height below the shoulder line where it counts as "down" (point). */
+  POINT_OTHER_DOWN_RAMP: [0.4, 1.0],
+  /** Wrist height above shoulder line for wave raised ramp. */
+  WAVE_RAISED_RAMP: [0.1, 0.6],
+  /** Wrist higher than this above the nose is hands_up, not wave. */
+  WAVE_TOO_HIGH_RAMP: [0.7, 1.3],
+  /** Wrist x range over the history window (shoulder widths) for wave motion. */
+  WAVE_MOTION_RAMP: [0.15, 0.5],
+  /** Wave score kept for a raised but still hand. */
+  WAVE_STILL_FLOOR: 0.35,
+  /** Wave palm factor when hand landmarks are missing. */
+  WAVE_NO_HAND_PALM: 0.8,
+  /** Wrist below this (shoulder widths below the shoulder line) is not lifted for thumbs_up. */
+  THUMBS_LIFT_RAMP: [0.6, 1.4],
+  /** Max thumbs_up score from pose landmarks alone. */
+  THUMBS_POSE_ONLY_MAX: 0.7,
+  /** Pose-landmark thumb above wrist ramp (shoulder widths). */
+  THUMBS_POSE_THUMB_RAMP: [0.1, 0.3],
+  /** Point finger factor when hand landmarks are missing. */
+  POINT_NO_HAND_FACTOR: 0.5,
+  /** Point finger factor when the hand is known but not index-only. */
+  POINT_WRONG_HAND_FACTOR: 0.15,
+  /** Wrist-to-nose distance in face widths: facepalm (tight) and dab cross-face (loose). */
+  FACEPALM_RAMP: [1.6, 0.8],
+  DAB_CROSS_RAMP: [2.4, 1.2],
+  /** Arm extension and raise for the dab diagonal arm. */
+  DAB_EXTENSION_RAMP: [1.2, 1.8],
+  DAB_RAISED_RAMP: [0.3, 0.9],
+  DAB_LATERAL_RAMP: [0.8, 1.4],
+  /** How strongly a diagonal other arm suppresses facepalm. */
+  FACEPALM_DAB_PENALTY: 0.8,
+  /** Idle = max(IDLE_THRESHOLD, 1 - IDLE_SUPPRESSION * best other score). */
+  IDLE_SUPPRESSION: 0.9,
+} as const;
