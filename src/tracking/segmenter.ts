@@ -1,6 +1,6 @@
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
 import { CONFIG } from '../config';
-import { SegmentGovernor } from './segment-governor';
+import { FrameGate, SegmentGovernor } from './segment-governor';
 
 // Model and WASM files are self-hosted (npm run fetch-models): no third-party requests.
 const BASE = import.meta.env.BASE_URL;
@@ -38,9 +38,16 @@ export class Segmenter {
     CONFIG.LENS_GOVERNOR_DWELL_FRAMES,
   );
   /** Low power mode: run on every 2nd frame at most, even where the governor still says every frame. */
-  forceHalf = false;
+  private readonly gate = new FrameGate();
   private lastTs = -1;
-  private forcedFrames = 0;
+
+  get forceHalf(): boolean {
+    return this.gate.forceHalf;
+  }
+
+  set forceHalf(v: boolean) {
+    this.gate.forceHalf = v;
+  }
 
   private constructor(
     private readonly seg: ImageSegmenter,
@@ -69,7 +76,7 @@ export class Segmenter {
   /** Call once per frame. Returns true when the mask was refreshed. `frameMs` is the time since the last call. */
   update(video: HTMLVideoElement, tsMs: number, frameMs: number): boolean {
     const governed = this.governor.next(frameMs); // always called, it keeps the frame rate average
-    if (!(this.forceHalf ? this.forcedFrames++ % 2 === 0 : governed)) return false;
+    if (!this.gate.allow(governed)) return false;
     const ts = tsMs > this.lastTs ? tsMs : this.lastTs + 1;
     this.lastTs = ts;
     let updated = false;

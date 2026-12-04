@@ -10,9 +10,27 @@ export function cacheName(prefix: string, version: string): string {
   return `${prefix}${version}`;
 }
 
-/** Caches from this app that are not the current one: they are deleted on activate. Other apps' caches are kept. */
-export function staleCaches(names: readonly string[], prefix: string, current: string): string[] {
-  return names.filter((n) => n.startsWith(prefix) && n !== current);
+/** Unversioned cache for models and wasm: static by file name, so a deploy must not drop about 60 MB of them. */
+export function staticCacheName(prefix: string): string {
+  return `${prefix}static`;
+}
+
+/** Caches from this app that are neither the current one nor in `keep`: they are deleted on activate. Other apps' caches are kept. */
+export function staleCaches(names: readonly string[], prefix: string, current: string, keep: readonly string[] = []): string[] {
+  return names.filter((n) => n.startsWith(prefix) && n !== current && !keep.includes(n));
+}
+
+/** Connection hints from `navigator.connection` (all optional, not every browser has them). */
+export interface ConnectionHint {
+  saveData?: boolean;
+  effectiveType?: string;
+}
+
+/** Whether the rest of the art may be downloaded in the background: not on data saver and not on a slow connection. */
+export function shouldPrecacheArt(online: boolean, conn?: ConnectionHint | null): boolean {
+  if (!online) return false;
+  if (conn?.saveData) return false;
+  return conn?.effectiveType !== 'slow-2g' && conn?.effectiveType !== '2g' && conn?.effectiveType !== '3g';
 }
 
 /** Path of `url` relative to `base` ("/doodle-mirror/"), or null when outside the base or on another origin. */
@@ -44,6 +62,11 @@ export function strategyFor(url: string, origin: string, base: string, isNavigat
 /** Only complete, same origin successes are stored. A 206 (range) or an opaque response would poison the cache. */
 export function isCacheable(status: number, type: string): boolean {
   return status === 200 && (type === 'basic' || type === 'default');
+}
+
+/** True for the files kept in the unversioned static cache (same set as the lazy files). */
+export function isStaticPath(rel: string): boolean {
+  return rel.startsWith('models/') || rel.startsWith('wasm/');
 }
 
 /** True for the large files that are cached lazily on first use instead of at install. */

@@ -4,7 +4,7 @@ This file only states what the repository shows: `git log`, `.kiro/specs/*`, `.k
 
 ## What the history shows
 
-- Commit authors: `Kiro Agent` wrote 27 commits, including every feature commit below and the review fix `d78b531` ("address doodle lens review"). `swapagrawal14` and `Swapnil Agrawal` wrote the other commits: the scaffolding commit `e3a1e2f` (steering, spec, hooks, README, license), the spec commit `24202a1` ("deadline sprint"), the art commits `31e6593`, `237ce66` and `3643052`, and the pull request merges.
+- Commit authors: `Kiro Agent` wrote 28 commits as of `ed27ea9`, including every feature commit below and the review fix `d78b531` ("address doodle lens review"). `swapagrawal14` and `Swapnil Agrawal` wrote the other commits: the scaffolding commit `e3a1e2f` (steering, spec, hooks, README, license), the spec commit `24202a1` ("deadline sprint"), the art commits `31e6593`, `237ce66` and `3643052`, and the pull request merges.
 - Every feature P1 to P9 has its own spec folder with `requirements.md`, `design.md` and `tasks.md`, and its own commit. The feature commits also touch `.kiro/steering/structure.md` and `.kiro/steering/tech.md`, and add Vitest tests.
 - Hooks: `lint-and-test.json` (after each spec task) and `validate-manifest.json` (on saving `assets/manifest.json`) came with the scaffolding commit. P9 adds `test-on-save.json`, `check-lens.json` and `readme-features.json`. The repository holds no log of hook runs, so how often a hook fired is unknown.
 - Every feature spec ends with an unchecked "Device check" task. Nothing in the repository records a device run.

@@ -982,6 +982,7 @@ async function boot(): Promise<void> {
         cameraDeviceId = info.deviceId;
       } catch (again) {
         console.warn('Could not restore the previous camera', again);
+        controls.notify('Camera lost. Reload the page to start it again.');
       }
     }
     cameraSwitch.setFacing(facing);
@@ -1042,6 +1043,7 @@ async function boot(): Promise<void> {
       if (lens && !seg) controls.notify('Background cut-out unavailable: showing the whole frame.');
       onVideoFrames(video, (now) => {
         if (hiddenTab) return; // no tracking work while the tab is hidden
+        if (video.readyState < 2) return; // no stream (a failed camera switch), nothing to detect
         const result = tracker.detect(video, now);
         aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
         latest = result;

@@ -93,7 +93,16 @@ export class Recorder {
     } else if (mic) for (const track of mic.getAudioTracks()) stream.addTrack(track);
 
     this.chunks = [];
-    const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+    } catch (err) {
+      // Release the mic and the audio graph, or the mic stays open with no recording.
+      router?.detach();
+      for (const track of stream.getTracks()) track.stop();
+      if (mic) for (const track of mic.getTracks()) track.stop();
+      throw err;
+    }
     recorder.ondataavailable = (e) => {
       if (e.data.size > 0) this.chunks.push(e.data);
     };

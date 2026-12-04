@@ -5,29 +5,34 @@ import { wobbleOffset } from '../air/wobble';
 
 const off = { dx: 0, dy: 0 };
 
+/** Scratch point written by `pointAt`, reused so the render loop allocates nothing per point. */
+let px = 0;
+let py = 0;
+
+function pointAt(st: Stroke, i: number, w: number, h: number): void {
+  const p = st.points[i];
+  wobbleOffset(st.seed, p.s, off);
+  px = (p.x + off.dx / (w / h)) * w;
+  py = (p.y + off.dy) * h;
+}
+
 /** Traces a stroke with wobble as smooth quadratic segments through the point midpoints. */
 function tracePath(ctx: CanvasRenderingContext2D, st: Stroke, w: number, h: number): void {
-  const pts = st.points;
+  const n = st.points.length;
   ctx.beginPath();
-  const at = (i: number): [number, number] => {
-    const p = pts[i];
-    wobbleOffset(st.seed, p.s, off);
-    return [(p.x + off.dx / (w / h)) * w, (p.y + off.dy) * h];
-  };
-  let [x0, y0] = at(0);
-  if (pts.length === 1) {
-    ctx.moveTo(x0, y0);
+  pointAt(st, 0, w, h);
+  let x0 = px;
+  let y0 = py;
+  ctx.moveTo(x0, y0);
+  if (n === 1) {
     ctx.lineTo(x0 + 0.01, y0);
     return;
   }
-  ctx.moveTo(x0, y0);
-  for (let i = 1; i < pts.length; i++) {
-    const [x1, y1] = at(i);
-    const mx = (x0 + x1) / 2;
-    const my = (y0 + y1) / 2;
-    ctx.quadraticCurveTo(x0, y0, mx, my);
-    x0 = x1;
-    y0 = y1;
+  for (let i = 1; i < n; i++) {
+    pointAt(st, i, w, h);
+    ctx.quadraticCurveTo(x0, y0, (x0 + px) / 2, (y0 + py) / 2);
+    x0 = px;
+    y0 = py;
   }
   ctx.lineTo(x0, y0);
 }
@@ -49,12 +54,14 @@ export function drawAirDoodle(ctx: CanvasRenderingContext2D, pen: AirPen, w: num
     ctx.globalAlpha = a;
     tracePath(ctx, st, w, h);
     if (st.brush === 'glow') {
-      ctx.shadowColor = st.color;
-      ctx.shadowBlur = base * 3;
+      // A wide translucent halo under the core: same look as a blur, without shadowBlur (slow on mobile 2D canvases).
       ctx.strokeStyle = st.color;
+      ctx.globalAlpha = a * 0.25;
+      ctx.lineWidth = base * CONFIG.AIR_GLOW_WIDTH_MULT * 2;
+      ctx.stroke();
+      ctx.globalAlpha = a;
       ctx.lineWidth = base * CONFIG.AIR_GLOW_WIDTH_MULT;
       ctx.stroke();
-      ctx.shadowBlur = 0;
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = base * 0.6;
       ctx.stroke();

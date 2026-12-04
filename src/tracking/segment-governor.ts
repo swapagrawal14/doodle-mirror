@@ -47,3 +47,16 @@ export class SegmentGovernor {
     this.emaMs = 0; // the old average belongs to the other rate
   }
 }
+
+/**
+ * Decides whether a frame is segmented. With `forceHalf` off it is exactly the governor's answer; with it on (low power)
+ * every 2nd frame runs whatever the governor says.
+ */
+export class FrameGate {
+  forceHalf = false;
+  private forced = 0;
+
+  allow(governed: boolean): boolean {
+    return this.forceHalf ? this.forced++ % 2 === 0 : governed;
+  }
+}

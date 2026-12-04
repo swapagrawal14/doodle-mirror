@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cacheName, isCacheable, isLazyFile, precacheLists, relativePath, staleCaches, strategyFor } from '../../src/pwa/strategy';
+import { shouldPrecacheArt, staticCacheName, isStaticPath, cacheName, isCacheable, isLazyFile, precacheLists, relativePath, staleCaches, strategyFor } from '../../src/pwa/strategy';
 
 const ORIGIN = 'https://x.github.io';
 const BASE = '/doodle-mirror/';
@@ -54,5 +54,26 @@ describe('service worker strategy', () => {
     expect(essentials).toContain(`${BASE}assets/lens/lens.json`);
     expect(essentials.some((u) => u.includes('models/') || u.includes('wasm/') || u.endsWith('sw.js'))).toBe(false);
     expect(art).toEqual([`${BASE}assets/lens/fangs.png`, `${BASE}assets/rig/preview.jpg`]);
+  });
+});
+
+describe('service worker cache layout and precache gating', () => {
+  it('keeps the static cache across deploys', () => {
+    const cur = cacheName('doodle-mirror-', 'abc');
+    const st = staticCacheName('doodle-mirror-');
+    expect(st).toBe('doodle-mirror-static');
+    expect(staleCaches(['doodle-mirror-old', st, cur], 'doodle-mirror-', cur, [st])).toEqual(['doodle-mirror-old']);
+  });
+  it('sends only models and wasm to the static cache', () => {
+    expect(isStaticPath('models/pose.task')).toBe(true);
+    expect(isStaticPath('wasm/a.wasm')).toBe(true);
+    expect(isStaticPath('assets/lens/fangs.png')).toBe(false);
+  });
+  it('precaches art only online, off data saver and on a fast link', () => {
+    expect(shouldPrecacheArt(true)).toBe(true);
+    expect(shouldPrecacheArt(true, { effectiveType: '4g' })).toBe(true);
+    expect(shouldPrecacheArt(false)).toBe(false);
+    expect(shouldPrecacheArt(true, { saveData: true })).toBe(false);
+    expect(shouldPrecacheArt(true, { effectiveType: '2g' })).toBe(false);
   });
 });

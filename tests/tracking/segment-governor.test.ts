@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SegmentGovernor } from '../../src/tracking/segment-governor';
+import { FrameGate, SegmentGovernor } from '../../src/tracking/segment-governor';
 
 const make = (): SegmentGovernor => new SegmentGovernor(24, 40, 0.5, 10);
 
@@ -49,5 +49,22 @@ describe('SegmentGovernor', () => {
     run(g, 0, 30);
     run(g, Number.NaN, 30);
     expect(g.interval).toBe(1);
+  });
+});
+
+describe('FrameGate', () => {
+  it('matches the governor exactly when forceHalf is off', () => {
+    const g = make();
+    const gate = new FrameGate();
+    const ref = make();
+    for (const ms of [33, 33, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20]) {
+      expect(gate.allow(g.next(ms))).toBe(ref.next(ms));
+    }
+  });
+  it('runs every 2nd frame when forceHalf is on, even at full speed', () => {
+    const gate = new FrameGate();
+    gate.forceHalf = true;
+    const out = Array.from({ length: 6 }, () => gate.allow(true));
+    expect(out).toEqual([true, false, true, false, true, false]);
   });
 });
