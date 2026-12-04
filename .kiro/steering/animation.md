@@ -1,9 +1,26 @@
 ---
 inclusion: fileMatch
-fileMatchPattern: "src/{render,pose,face}/**/*.ts"
+fileMatchPattern: "src/{render,rig,pose,face}/**/*.ts"
 ---
 
-# Animation rules (pose first, motion second)
+# Animation rules
+
+Two modes exist. **Rig mode is the default** (`CONFIG.RIG_MODE = true`). The legacy pose mode (below, "Pose mode") stays in the code and runs only when `RIG_MODE` is false or when WebGL or the rig assets fail to load.
+
+## Rig mode (default): live 1:1 mirror
+- Art: `assets/rig/rig.json`, per skin an armless body, two arm textures hanging straight down and two sleeve overlays. Use only this art; read it through `rig.json` and `BASE_URL`.
+- Draw order: body, face patches, left arm, right arm, left sleeve, right sleeve. The body and face are drawn on the 2D stage; the arms and sleeves are WebGL (offscreen canvas composited onto the stage, so the recorder still captures the 2D stage).
+- Each arm is one textured mesh (10 x 40 cells, precomputed per skin) skinned to two bones: shoulder to elbow and elbow to wrist. Skin weight is a smoothstep across `ELBOW_BLEND_PX` (80 px) centred on the elbow, so the bend is a single smooth curve. **Never** draw an arm as two rigid pieces or show a joint.
+- Bone angles come from pose landmarks every frame: angle of the vector from straight down (rest = 0, positive toward screen right), x scaled by the video aspect. Landmarks are already x-mirrored by the tracker, so landmarks 12/14/16 drive the arm on the right of the screen and 11/13/15 the arm on the left.
+- Smoothing: One Euro filter (`ONE_EURO_MIN_CUTOFF` 1.0, `ONE_EURO_BETA` 0.02), time based, angles unwrapped.
+- Low visibility (below `RIG_VISIBILITY_MIN`) on an elbow or wrist eases that bone to rest linearly over `REST_EASE_MS` (300 ms), never snaps. If either shoulder is not visible (close-up selfie) all arms and the lean ease to rest and only the face drives.
+- Whole body: lean from the shoulder line tilt, clamped to +/-`LEAN_MAX_DEG` (8), pivot at the feet, face patches move with it. A small vertical bob (clamped to `BOB_MAX_PX`) follows the shoulder height against a slow baseline. Breathing and sway stay, scaled by reduced motion.
+- Face is continuous: the mouth patch scales vertically with `jawOpen` (closed uses the M patch), `O` only when `mouthFunnel` > 0.45, the smile patch when the mean of `mouthSmileLeft/Right` > 0.45 (laugh when also jaw > 0.55). Eyes use `eyeBlinkLeft/Right` per eye with the open/half/closed patches (thresholds `BLINK_HALF`, `BLINK_CLOSED`); the left blendshape is the user's left eye, which is on the left of the mirrored screen. Patches sit on the idle head anchor from `manifest.json`. Without a face: smile patch and auto-blink.
+- No per-frame allocation in the render loop; meshes and textures are built once per skin. Every tunable lives in `src/config.ts`.
+
+# Pose mode (legacy, pose first, motion second)
+
+The rules below apply only to the legacy pose mode.
 
 Source: Swapnil's Rigpop Motion rules, https://github.com/swapagrawal14/rigpop-motion/blob/main/AGENTS.md
 
