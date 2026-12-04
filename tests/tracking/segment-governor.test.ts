@@ -68,3 +68,21 @@ describe('FrameGate', () => {
     expect(out).toEqual([true, false, true, false, true, false]);
   });
 });
+
+describe('FrameGate minHalf (lens minimum interval)', () => {
+  it('runs every 2nd frame even when the governor says every frame', () => {
+    const gate = new FrameGate();
+    gate.minHalf = true;
+    const runs = Array.from({ length: 6 }, () => gate.allow(true));
+    expect(runs).toEqual([true, false, true, false, true, false]);
+  });
+
+  it('keeps the minimum when low power is switched off', () => {
+    const gate = new FrameGate();
+    gate.minHalf = true;
+    gate.forceHalf = true;
+    gate.forceHalf = false;
+    const runs = Array.from({ length: 4 }, () => gate.allow(true));
+    expect(runs.filter(Boolean).length).toBe(2);
+  });
+});

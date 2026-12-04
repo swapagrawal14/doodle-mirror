@@ -254,6 +254,14 @@ export const CONFIG = {
   LENS_FPS_EMA: 0.1,
   /** Minimum frames between segmentation rate changes, so the governor cannot flip-flop. */
   LENS_GOVERNOR_DWELL_FRAMES: 90,
+  /** Doodle Lens runs the segmenter at most every Nth frame and reuses the last mask in between. */
+  LENS_SEGMENT_MIN_INTERVAL: 2,
+  /** Doodle Lens runs pose (only when a collar needs shoulders) on every Nth tracked frame. */
+  LENS_POSE_EVERY_N_FRAMES: 2,
+  /** A detection pass that takes longer than this (ms) makes the tracker rest for the overrun, so work never queues up. */
+  TRACK_BUDGET_MS: 40,
+  /** Smoothing of the ?debug=1 fps badge averages (0..1). */
+  DEBUG_FPS_EMA: 0.1,
 
   // Doodle Lens costumes (lens/accessories.ts)
   /** Default mode: Doodle Lens. false starts in the puppet rig (the Puppet button still toggles at runtime). */

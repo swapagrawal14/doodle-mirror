@@ -22,7 +22,7 @@ async function createSegmenter(delegate: Delegate): Promise<ImageSegmenter> {
 /**
  * Person segmentation. The mask is `1 - background confidence` (class 0 of the multiclass model) stored as
  * 8 bit values so it uploads as an R8 texture. It follows the camera frame unmirrored. Runs every frame
- * until the loop drops under CONFIG.LENS_MIN_FPS, then every 2nd frame and the last mask is reused.
+ * at most every 2nd frame (CONFIG.LENS_SEGMENT_MIN_INTERVAL) and the last mask is reused in between.
  */
 export class Segmenter {
   /** Person confidence 0..255, `width` x `height`, reused between frames. */
@@ -38,14 +38,23 @@ export class Segmenter {
     CONFIG.LENS_GOVERNOR_DWELL_FRAMES,
   );
   /** Low power mode: run on every 2nd frame at most, even where the governor still says every frame. */
-  private readonly gate = new FrameGate();
+  private readonly gate = this.makeGate();
+  private lowPowerHalf = false;
   private lastTs = -1;
 
+  private makeGate(): FrameGate {
+    const g = new FrameGate();
+    g.minHalf = CONFIG.LENS_SEGMENT_MIN_INTERVAL >= 2;
+    return g;
+  }
+
+  /** Low power flag. Setting it to false never lifts the lens minimum interval (every 2nd frame). */
   get forceHalf(): boolean {
-    return this.gate.forceHalf;
+    return this.lowPowerHalf;
   }
 
   set forceHalf(v: boolean) {
+    this.lowPowerHalf = v;
     this.gate.forceHalf = v;
   }
 
@@ -66,7 +75,7 @@ export class Segmenter {
 
   /** 1 = every frame, 2 = every 2nd frame. */
   get interval(): 1 | 2 {
-    return this.governor.interval;
+    return this.gate.minHalf ? 2 : this.governor.interval;
   }
 
   get fps(): number {
