@@ -1,0 +1,236 @@
+{
+ "version": 1,
+ "canvas": {
+  "w": 1024,
+  "h": 1536
+ },
+ "notes": "Cut-out rig art for live mirroring. Per skin: <skin>_body.png is the full 1024x1536 idle figure with both arms removed (draw at 0,0, same canvas and head anchor as poses/idle.png in manifest.json). Each arm texture hangs straight down; 'origin' is where its top-left sits on the canvas in the rest pose. shoulder/elbow/wrist/handTip are in the arm texture's own pixel coords. The arm top has a rounded cap around the shoulder pivot so it can rotate freely. Draw order: body, arm, then the sleeve overlay (at its origin) which hides the shoulder pivot. Deform each arm as a mesh skinned to two bones (shoulder->elbow, elbow->wrist/hand) with a soft blend of about 80 px around the elbow so the bend is smooth, never two rigid pieces.",
+ "drawOrder": [
+  "body",
+  "armL",
+  "armR",
+  "sleeveL",
+  "sleeveR"
+ ],
+ "skins": {
+  "default": {
+   "body": "rig/default_body.png",
+   "arms": {
+    "L": {
+     "file": "rig/default_armL.png",
+     "origin": [
+      266,
+      594
+     ],
+     "size": [
+      126,
+      443
+     ],
+     "shoulder": [
+      48.5,
+      19.0
+     ],
+     "elbow": [
+      61.0,
+      158.0
+     ],
+     "wrist": [
+      44.5,
+      297.0
+     ],
+     "handTip": [
+      57.3,
+      437.0
+     ],
+     "sleeve": {
+      "file": "rig/default_sleeveL.png",
+      "origin": [
+       241,
+       521
+      ]
+     }
+    },
+    "R": {
+     "file": "rig/default_armR.png",
+     "origin": [
+      633,
+      594
+     ],
+     "size": [
+      124,
+      443
+     ],
+     "shoulder": [
+      75.0,
+      19.0
+     ],
+     "elbow": [
+      62.5,
+      158.0
+     ],
+     "wrist": [
+      80.5,
+      297.0
+     ],
+     "handTip": [
+      68.8,
+      437.0
+     ],
+     "sleeve": {
+      "file": "rig/default_sleeveR.png",
+      "origin": [
+       608,
+       521
+      ]
+     }
+    }
+   }
+  },
+  "vampire": {
+   "body": "rig/vampire_body.png",
+   "arms": {
+    "L": {
+     "file": "rig/vampire_armL.png",
+     "origin": [
+      266,
+      609
+     ],
+     "size": [
+      125,
+      431
+     ],
+     "shoulder": [
+      89.5,
+      23.0
+     ],
+     "elbow": [
+      65.5,
+      154.5
+     ],
+     "wrist": [
+      44.0,
+      286.0
+     ],
+     "handTip": [
+      56.4,
+      425.0
+     ],
+     "sleeve": {
+      "file": "rig/vampire_sleeveL.png",
+      "origin": [
+       241,
+       540
+      ]
+     }
+    },
+    "R": {
+     "file": "rig/vampire_armR.png",
+     "origin": [
+      632,
+      610
+     ],
+     "size": [
+      125,
+      430
+     ],
+     "shoulder": [
+      35.5,
+      23.0
+     ],
+     "elbow": [
+      59.0,
+      153.5
+     ],
+     "wrist": [
+      81.0,
+      284.0
+     ],
+     "handTip": [
+      69.2,
+      424.0
+     ],
+     "sleeve": {
+      "file": "rig/vampire_sleeveR.png",
+      "origin": [
+       607,
+       541
+      ]
+     }
+    }
+   }
+  },
+  "ghost": {
+   "body": "rig/ghost_body.png",
+   "arms": {
+    "L": {
+     "file": "rig/ghost_armL.png",
+     "origin": [
+      262,
+      594
+     ],
+     "size": [
+      115,
+      445
+     ],
+     "shoulder": [
+      48.5,
+      10.0
+     ],
+     "elbow": [
+      63.0,
+      154.5
+     ],
+     "wrist": [
+      48.5,
+      299.0
+     ],
+     "handTip": [
+      66.5,
+      439.0
+     ],
+     "sleeve": {
+      "file": "rig/ghost_sleeveL.png",
+      "origin": [
+       237,
+       512
+      ]
+     }
+    },
+    "R": {
+     "file": "rig/ghost_armR.png",
+     "origin": [
+      648,
+      594
+     ],
+     "size": [
+      114,
+      445
+     ],
+     "shoulder": [
+      64.5,
+      10.0
+     ],
+     "elbow": [
+      50.0,
+      155.0
+     ],
+     "wrist": [
+      63.5,
+      300.0
+     ],
+     "handTip": [
+      47.0,
+      439.0
+     ],
+     "sleeve": {
+      "file": "rig/ghost_sleeveR.png",
+      "origin": [
+       623,
+       512
+      ]
+     }
+    }
+   }
+  }
+ }
+}
