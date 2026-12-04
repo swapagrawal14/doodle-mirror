@@ -322,6 +322,12 @@ export const CONFIG = {
   /** The face is redrawn over the collar through an ellipse: half width in face widths, half height in face oval heights. */
   COLLAR_FACE_CLIP_RX: 0.5,
   COLLAR_FACE_CLIP_RY: 0.5,
+  /** Body clip: sample grid over a collar or ribcage box, mask value (0..255) that counts as person, and the on/off thresholds (fraction of points on the person) with hysteresis. */
+  BODY_CLIP_GRID_X: 5,
+  BODY_CLIP_GRID_Y: 3,
+  BODY_CLIP_MASK_MIN: 128,
+  BODY_CLIP_ON: 0.35,
+  BODY_CLIP_OFF: 0.15,
   /** Ghost hood: face oval width in the art maps to this multiple of the tracked face width. */
   HOOD_OVAL_PER_FACE: 1.15,
   /** Hair clip width as a multiple of the face width. */

@@ -29,6 +29,7 @@ import { createSteps, planDraw, type PlanOut, type Region } from './lens/occlusi
 import { EXTRA_COSTUMES, costumePaint, extraItemIds, isExtraCostume, itemsForSkin, puppetSkinFor, type CostumeId } from './lens/costumes';
 import { createCostumeToggle } from './ui/costume-controls';
 import { Segmenter } from './tracking/segmenter';
+import { BodyClipState, aboveNeckQuad, clipWeight, isClipKind } from './lens/body-clip';
 import { addLensSliders } from './ui/lens-sliders';
 import { FeatureExtractor } from './tracking/features';
 import { CONFIG } from './config';
@@ -165,6 +166,12 @@ async function boot(): Promise<void> {
   const personLayer = document.createElement('canvas');
   const personCtx = personLayer.getContext('2d');
   if (!personCtx) throw new Error('Canvas 2D is not available in this browser');
+  /** Body costumes clipped by the person mask are drawn here first, then masked with the person layer. */
+  const itemLayer = document.createElement('canvas');
+  const itemCtx = itemLayer.getContext('2d');
+  if (!itemCtx) throw new Error('Canvas 2D is not available in this browser');
+  const bodyClip = new BodyClipState(64);
+  const neckQuad = new Float64Array(8);
   /** Low power: the last face paint frame, redrawn on the frames where the paint is skipped. */
   const paintCache = document.createElement('canvas');
   const paintCacheCtx = paintCache.getContext('2d');
@@ -926,11 +933,54 @@ async function boot(): Promise<void> {
       }
       personCtx.clearRect(0, 0, w, h);
       personCtx.drawImage(l.canvas, 0, 0);
-      for (const s of accessories.states) if ((s.kind === 'collar' || s.kind === 'torso')) c.draw(lensCtx, s);
+      // Body items on the person (mask known and the item overlaps it) are clipped to the mask. Others draw as before.
+      const hasMask = segmenter !== null && segmenter.width > 0 && lens !== null;
+      const mask = hasMask && segmenter ? segmenter.mask : null;
+      let clipped = false;
+      const states = accessories.states;
+      for (let i = 0; i < states.length; i++) {
+        const s = states[i];
+        if (s.kind !== 'collar' && s.kind !== 'torso') continue;
+        let on = false;
+        if (isClipKind(s.kind) && mask && segmenter) {
+          const p = s.place;
+          const bw = p.width * s.pop;
+          const wgt = clipWeight(mask, segmenter.width, segmenter.height, l.mirror, p.x, p.y, bw, p.height > 0 ? p.height * s.pop : bw * 0.5, p.rotation, w, h);
+          on = bodyClip.decide(i, mask, wgt);
+        } else bodyClip.decide(i, null, 0);
+        if (on) clipped = true;
+        else c.draw(lensCtx, s);
+      }
+      if (clipped) {
+        if (itemLayer.width !== w || itemLayer.height !== h) {
+          itemLayer.width = w;
+          itemLayer.height = h;
+        }
+        itemCtx.globalCompositeOperation = 'source-over';
+        itemCtx.clearRect(0, 0, w, h);
+        for (let i = 0; i < states.length; i++) {
+          const s = states[i];
+          if ((s.kind === 'collar' || s.kind === 'torso') && bodyClip.isOn(i)) c.draw(itemCtx, s);
+        }
+        itemCtx.globalCompositeOperation = 'destination-in';
+        itemCtx.drawImage(personLayer, 0, 0);
+        itemCtx.globalCompositeOperation = 'source-over';
+        lensCtx.drawImage(itemLayer, 0, 0);
+      }
       const m = accessories.faceMetrics;
       lensCtx.save();
       lensCtx.beginPath();
-      lensCtx.ellipse(m.ovalX, m.ovalY, m.faceWidth * CONFIG.COLLAR_FACE_CLIP_RX, m.ovalH * CONFIG.COLLAR_FACE_CLIP_RY, m.roll, 0, Math.PI * 2);
+      if (clipped) {
+        // Hair, ears and face above the neck line go back over the item.
+        aboveNeckQuad(m.chinX, m.chinY, m.roll, w + h, neckQuad);
+        lensCtx.moveTo(neckQuad[0], neckQuad[1]);
+        lensCtx.lineTo(neckQuad[2], neckQuad[3]);
+        lensCtx.lineTo(neckQuad[4], neckQuad[5]);
+        lensCtx.lineTo(neckQuad[6], neckQuad[7]);
+        lensCtx.closePath();
+      } else {
+        lensCtx.ellipse(m.ovalX, m.ovalY, m.faceWidth * CONFIG.COLLAR_FACE_CLIP_RX, m.ovalH * CONFIG.COLLAR_FACE_CLIP_RY, m.roll, 0, Math.PI * 2);
+      }
       lensCtx.clip();
       lensCtx.drawImage(personLayer, 0, 0);
       lensCtx.restore();
