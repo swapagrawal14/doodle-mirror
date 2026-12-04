@@ -14,6 +14,13 @@ export function fitStage(boxW: number, boxH: number): { w: number; h: number } {
   return { w: Math.floor(CONFIG.STAGE_W * k), h: Math.floor(CONFIG.STAGE_H * k) };
 }
 
+/** CSS size that fits a canvas of the given aspect ratio (width / height) inside a box, in CSS px. */
+export function fitAspect(aspect: number, boxW: number, boxH: number): { w: number; h: number } {
+  if (!(aspect > 0)) return { w: 0, h: 0 };
+  const w = Math.min(boxW, boxH * aspect);
+  return { w: Math.floor(w), h: Math.floor(w / aspect) };
+}
+
 /**
  * A single 1080x1920 canvas scaled to fit with CSS. The backing store stays 1080x1920 so recordings are
  * exactly that size; the browser resamples to device pixels when it is shown (so devicePixelRatio changes

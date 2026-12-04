@@ -18,6 +18,8 @@ export interface DebugOverlay {
   update(info: DebugInfo): void;
   /** Re-aligns the overlay with the stage after a resize. */
   align(): void;
+  /** Points the overlay at another canvas (the lens output) and re-aligns. */
+  setTarget(target: HTMLCanvasElement): void;
   /** Adds a titled group of range sliders to the debug panel (hidden with it, never recorded). */
   addSliders(title: string, sliders: SliderDef[]): void;
 }
@@ -32,7 +34,8 @@ export interface SliderDef {
 }
 
 /** Drawn on its own canvas over the stage, so it is never part of a recording. */
-export function createDebugOverlay(parent: HTMLElement, stage: HTMLCanvasElement): DebugOverlay {
+export function createDebugOverlay(parent: HTMLElement, initialStage: HTMLCanvasElement): DebugOverlay {
+  let stage = initialStage;
   const canvas = document.createElement('canvas');
   canvas.className = 'debug-canvas';
   canvas.setAttribute('aria-hidden', 'true');
@@ -76,6 +79,10 @@ export function createDebugOverlay(parent: HTMLElement, stage: HTMLCanvasElement
       if (visible) align();
     },
     align,
+    setTarget(target) {
+      stage = target;
+      if (visible) align();
+    },
     addSliders(title, sliders) {
       const head = document.createElement('div');
       head.textContent = title;

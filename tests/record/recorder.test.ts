@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../../src/config';
-import { clipFilename, extensionForMime, pickMimeType, remainingSeconds } from '../../src/record/recorder';
+import { clipFilename, extensionForMime, pickMimeType, pickRecordSource, remainingSeconds } from '../../src/record/recorder';
 
 describe('pickMimeType', () => {
   it('prefers vp9, then vp8, then mp4', () => {
@@ -28,5 +28,12 @@ describe('clip naming and countdown', () => {
     expect(remainingSeconds(29_999)).toBe(1);
     expect(remainingSeconds(30_000)).toBe(0);
     expect(remainingSeconds(99_000)).toBe(0);
+  });
+});
+
+describe('pickRecordSource', () => {
+  it('records the lens composite in lens mode and the rig stage in puppet mode', () => {
+    expect(pickRecordSource('lens', 'lensCanvas', 'stageCanvas')).toBe('lensCanvas');
+    expect(pickRecordSource('puppet', 'lensCanvas', 'stageCanvas')).toBe('stageCanvas');
   });
 });

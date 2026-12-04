@@ -5,6 +5,7 @@ export interface ControlHandlers {
   onRecordToggle(): void;
   onPipToggle(): void;
   onDebugToggle(): void;
+  onPuppetToggle(): void;
 }
 
 export interface ControlBar {
@@ -13,6 +14,8 @@ export interface ControlBar {
   /** Marks the active skin chip. */
   setSkin(id: SkinId): void;
   setPip(on: boolean): void;
+  /** Puppet button pressed state (true = puppet rig mode). Hidden when `available` is false. */
+  setPuppet(on: boolean, available?: boolean): void;
   /** remainingS is the countdown while recording. */
   setRecording(active: boolean, remainingS?: number): void;
   setRecordAvailable(available: boolean): void;
@@ -33,9 +36,9 @@ export function skinForKey(key: string, skins: readonly SkinId[]): SkinId | null
   return skins[Number(key) - 1] ?? null;
 }
 
-export type Shortcut = 'record' | 'pip' | 'debug';
+export type Shortcut = 'record' | 'pip' | 'debug' | 'puppet';
 
-/** R records, C shows the camera, D toggles debug. Case-insensitive. */
+/** R records, C shows the camera, D toggles debug, P toggles puppet mode. Case-insensitive. */
 export function shortcutForKey(key: string): Shortcut | null {
   switch (key.toLowerCase()) {
     case 'r':
@@ -44,6 +47,8 @@ export function shortcutForKey(key: string): Shortcut | null {
       return 'pip';
     case 'd':
       return 'debug';
+    case 'p':
+      return 'puppet';
     default:
       return null;
   }
@@ -93,6 +98,10 @@ export function createControlBar(parent: HTMLElement, manifest: Manifest, h: Con
   pip.title = 'Show camera (C)';
   pip.setAttribute('aria-pressed', 'false');
 
+  const puppet = button('chip', 'Puppet', 'Switch to the puppet rig', h.onPuppetToggle);
+  puppet.title = 'Puppet mode (P)';
+  puppet.setAttribute('aria-pressed', 'false');
+
   const status = document.createElement('p');
   status.className = 'bar-status';
   status.setAttribute('role', 'status');
@@ -104,7 +113,7 @@ export function createControlBar(parent: HTMLElement, manifest: Manifest, h: Con
   link.hidden = true;
   let objectUrl: string | null = null;
 
-  bar.append(group, record, pip, link, status);
+  bar.append(group, puppet, record, pip, link, status);
   parent.appendChild(bar);
 
   window.addEventListener('keydown', (e) => {
@@ -117,6 +126,7 @@ export function createControlBar(parent: HTMLElement, manifest: Manifest, h: Con
     if (shortcut === 'record' && !record.hidden) h.onRecordToggle();
     else if (shortcut === 'pip') h.onPipToggle();
     else if (shortcut === 'debug') h.onDebugToggle();
+    else if (shortcut === 'puppet' && !puppet.hidden) h.onPuppetToggle();
   });
 
   return {
@@ -129,6 +139,11 @@ export function createControlBar(parent: HTMLElement, manifest: Manifest, h: Con
     },
     setPip(on) {
       pip.setAttribute('aria-pressed', String(on));
+    },
+    setPuppet(on, available = true) {
+      puppet.hidden = !available;
+      puppet.setAttribute('aria-pressed', String(on));
+      puppet.setAttribute('aria-label', on ? 'Switch back to Doodle Lens' : 'Switch to the puppet rig');
     },
     setRecording(active, remainingS = 0) {
       record.setAttribute('aria-pressed', String(active));

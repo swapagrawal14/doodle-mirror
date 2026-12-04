@@ -181,6 +181,8 @@ export class LensRenderer {
   readonly canvas: HTMLCanvasElement;
   /** Strength sliders, edited live by the debug panel. */
   readonly params: LensParams = defaultLensParams();
+  /** Fraction of the lens size used by the smoothing and ink passes. The frame governor lowers it on slow devices. */
+  passScale: number = CONFIG.LENS_SCALE;
   /** Called when the GL context is lost or restored. */
   onContextChange: (() => void) | null = null;
 
@@ -260,7 +262,7 @@ export class LensRenderer {
       this.canvas.width = size.w;
       this.canvas.height = size.h;
     }
-    const ps = passSize(size.w, size.h, CONFIG.LENS_SCALE);
+    const ps = passSize(size.w, size.h, this.passScale);
     if (!this.smooth || this.smooth.w !== ps.w || this.smooth.h !== ps.h) {
       this.freeTargets();
       this.smooth = this.makeTarget(ps.w, ps.h);

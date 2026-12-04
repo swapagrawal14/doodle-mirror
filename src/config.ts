@@ -177,6 +177,40 @@ export const CONFIG = {
   LENS_FPS_EMA: 0.1,
   /** Minimum frames between segmentation rate changes, so the governor cannot flip-flop. */
   LENS_GOVERNOR_DWELL_FRAMES: 90,
+
+  // Doodle Lens costumes (lens/accessories.ts)
+  /** Default mode: Doodle Lens. false starts in the puppet rig (the Puppet button still toggles at runtime). */
+  LENS_MODE: true,
+  /** Fangs show only while jawOpen is above this. */
+  FANG_JAW_OPEN: 0.15,
+  /** Once shown, fangs hide again only when jawOpen falls below FANG_JAW_OPEN minus this (stops flicker at the gate). */
+  FANG_JAW_HYSTERESIS: 0.03,
+  /** Fang width as a multiple of the mouth width (landmarks 61 to 291). */
+  FANG_WIDTH_PER_MOUTH: 1.15,
+  /** Collar width as a multiple of the shoulder width when both shoulders are visible. */
+  COLLAR_WIDTH_PER_SHOULDER: 2.4,
+  /** Collar width as a multiple of the face width when shoulders are not tracked. */
+  COLLAR_WIDTH_PER_FACE: 3.2,
+  /** How far below the chin the collar anchor sits, in face widths. */
+  COLLAR_DROP_FACES: 0.12,
+  /** Ghost hood: face oval width in the art maps to this multiple of the tracked face width. */
+  HOOD_OVAL_PER_FACE: 1.15,
+  /** Hair clip width as a multiple of the face width. */
+  CLIP_WIDTH_PER_FACE: 0.35,
+  /** Hair clip sits this many face widths above the screen-left temple, along the face's up axis. */
+  CLIP_RISE_FACES: 0.5,
+  /** Hair clip shifts this many face widths toward the face centre from the temple. */
+  CLIP_INSET_FACES: 0.05,
+  /** One Euro filter for accessory placement (x, y, width in lens px; rotation in radians). */
+  ACCESSORY_MIN_CUTOFF: 1.2,
+  ACCESSORY_BETA: 0.01,
+  ACCESSORY_D_CUTOFF: 1.0,
+  /** Accessories fade in and out over this time, ms (face found or lost, fangs gate). */
+  ACCESSORY_FADE_MS: 150,
+  /** Ink outline drawn around each accessory sprite, as a fraction of the sprite width. */
+  ACCESSORY_OUTLINE: 0.012,
+  /** Pass scale used while the frame governor has dropped segmentation to every 2nd frame (the loop is slow). */
+  LENS_SCALE_LOW: 0.5,
 } as const;
 
 export type Config = typeof CONFIG;
