@@ -30,6 +30,7 @@ The repository cannot separate a human's tuning from the agent's. Git authorship
 | P6 Monster voice and sound fx (`?voice=`, `?sfx=1`) | `.kiro/specs/monster-voice/` | `structure.md`, `tech.md` | none specific | `e52de52` | all audio: voices, headphone feedback, clip audio, mic release, Safari AudioContext |
 | P7 Judge modes (`?runway=1`, `?src=`, `?onboarding=0`) | `.kiro/specs/judge-modes/` | `structure.md`, `tech.md` | none specific | `72d874d` | runway timing, a real video file through the pipeline, onboarding keyboard use, Safari video autoplay |
 | P8 Polish (`?lowpower=1`, PWA, camera flip) | `.kiro/specs/polish/` | `structure.md`, `tech.md` | none specific | `adfaa0b` | offline reload, install and maskable icon, camera flip, deny and retry, tab hidden, forced context loss, low-power badge, reduced motion |
+| Lens quality (`?look=`, `?debug=1`) | `.kiro/specs/lens-quality/` | `product.md`, `structure.md`, `tech.md` | none specific | commits `00b84af` to the docs commit on branch `fix/lens-quality` | shader look on a phone, steady 30 fps on mid-range Android, 1280x720 negotiation, MediaPipe main thread cost, sticker perspective feel and tuned numbers, head pose constants |
 | P9 Kiro showcase | `.kiro/specs/kiro-showcase/` | `structure.md`, `tech.md` | adds the three hooks above | the commit that adds this file | that the three hooks fire inside Kiro |
 
 "None specific" means the existing `lint-and-test.json` hook applies to every spec task, and no hook was written for that feature. Whether it ran is not recorded.
