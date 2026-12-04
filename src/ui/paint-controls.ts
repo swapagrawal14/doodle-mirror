@@ -12,14 +12,14 @@ export function createPaintControls(
   bar: HTMLElement,
   h: PaintHandlers,
   initial: { on: boolean; paint: PaintId; opacity: number },
-): { setOn(on: boolean): void } {
+): { setOn(on: boolean): void; setPaint(id: PaintId): void } {
   let on = initial.on;
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'chip';
   toggle.textContent = 'Face paint';
   toggle.setAttribute('aria-label', 'Face paint on your face');
-  toggle.title = 'Face paint: skeleton, vampire, ghost, pumpkin or sugar skull on your face';
+  toggle.title = 'Face paint: skeleton, vampire, ghost, pumpkin, sugar skull, witch green or devil red on your face';
   toggle.addEventListener('click', () => set(!on, true));
 
   const picker = document.createElement('div');
@@ -65,5 +65,10 @@ export function createPaintControls(
   };
   set(on, false);
   bar.append(toggle, picker);
-  return { setOn: (v) => set(v, false) };
+  return {
+    setOn: (v) => set(v, false),
+    setPaint(id) {
+      for (const [cid, cb] of chips) cb.setAttribute('aria-pressed', String(cid === id));
+    },
+  };
 }

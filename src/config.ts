@@ -207,6 +207,13 @@ export const CONFIG = {
   CLIP_RISE_FACES: 0.5,
   /** Hair clip shifts this many face widths toward the face centre from the temple. */
   CLIP_INSET_FACES: 0.05,
+  /** Hats (witch hat, pumpkin stem, devil horns): default width as a multiple of the face width (items may set widthPerFace). */
+  HAT_WIDTH_PER_FACE: 1.2,
+  /** Hats sit this many face widths above the forehead top landmark, along the face's up axis. */
+  HAT_RISE_FACES: 0.02,
+  /** Forehead bandage: default width in face widths, and how far below the forehead top its centre sits. */
+  FOREHEAD_WIDTH_PER_FACE: 1.0,
+  FOREHEAD_DROP_FACES: 0.12,
   /** One Euro filter for accessory placement (x, y, width in lens px; rotation in radians). */
   ACCESSORY_MIN_CUTOFF: 1.2,
   ACCESSORY_BETA: 0.01,
@@ -263,6 +270,9 @@ export const CONFIG = {
   PAINT_OPACITY: 0.85,
   /** Opacity slider step. */
   PAINT_OPACITY_STEP: 0.05,
+
+  // Extra costumes (lens/costumes.ts, assets/lens/lens.json). Off by default: ?costumes=1 or the More costumes button.
+  // The five pieces are lens only; the puppet shows the default skin for them.
 } as const;
 
 export type Config = typeof CONFIG;

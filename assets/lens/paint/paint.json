@@ -36,6 +36,20 @@
     512,
     512
    ]
+  },
+  "witch": {
+   "file": "lens/paint/witch.png",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "devil": {
+   "file": "lens/paint/devil.png",
+   "size": [
+    512,
+    512
+   ]
   }
  }
 }

@@ -10,70 +10,17 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Resvg } from '@resvg/resvg-js';
+import { INK, createDoodle, ellipsePts, rng, shape, stroke, svgDoc, toPng } from './lib/doodle-svg.mjs';
 
 const SIZE = 512;
-const INK = '#120f17';
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'lens', 'paint');
-
-/** Deterministic PRNG so the PNGs are reproducible. */
-function rng(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const px = (v) => +(v * SIZE).toFixed(1);
-
-/** Closed or open smooth path through points (normalised), each point nudged by up to `wob` for a hand-drawn line. */
-function line(rand, pts, { closed = false, wob = 0.004 } = {}) {
-  const p = pts.map(([x, y]) => [px(x + (rand() - 0.5) * 2 * wob), px(y + (rand() - 0.5) * 2 * wob)]);
-  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-  let d;
-  if (closed) {
-    const start = mid(p[p.length - 1], p[0]);
-    d = `M${start[0]} ${start[1]}`;
-    for (let i = 0; i < p.length; i++) {
-      const m = mid(p[i], p[(i + 1) % p.length]);
-      d += ` Q${p[i][0]} ${p[i][1]} ${m[0].toFixed(1)} ${m[1].toFixed(1)}`;
-    }
-    return `${d}Z`;
-  }
-  d = `M${p[0][0]} ${p[0][1]}`;
-  for (let i = 1; i < p.length - 1; i++) {
-    const m = mid(p[i], p[i + 1]);
-    d += ` Q${p[i][0]} ${p[i][1]} ${m[0].toFixed(1)} ${m[1].toFixed(1)}`;
-  }
-  const last = p[p.length - 1];
-  return `${d} L${last[0]} ${last[1]}`;
-}
-
-function ellipsePts(cx, cy, rx, ry, n = 14, rot = 0) {
-  const pts = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    const x = Math.cos(a) * rx;
-    const y = Math.sin(a) * ry;
-    pts.push([cx + x * Math.cos(rot) - y * Math.sin(rot), cy + x * Math.sin(rot) + y * Math.cos(rot)]);
-  }
-  return pts;
-}
+const { line } = createDoodle(SIZE, 0.004);
 
 /** The whole painted face region: a wobbly oval slightly bigger than the mesh, clipped by the mesh itself. */
 function faceBase(rand, fill) {
   const d = line(rand, ellipsePts(0.5, 0.52, 0.55, 0.5, 18), { closed: true, wob: 0.006 });
   return `<path d="${d}" fill="${fill}"/>`;
 }
-
-const shape = (d, fill, sw = 7) =>
-  `<path d="${d}" fill="${fill}" stroke="${INK}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/>`;
-const stroke = (d, sw = 7, color = INK) =>
-  `<path d="${d}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/>`;
 
 const EYES = [
   [0.34, 0.38],
@@ -195,6 +142,43 @@ function sugarSkull(rand) {
   return s;
 }
 
+function witch(rand) {
+  let s = faceBase(rand, '#8fd36b');
+  s += shape(line(rand, [[0.1, 0.58], [0.2, 0.78], [0.32, 0.88], [0.28, 0.7], [0.18, 0.56]], { closed: true }), '#6dba4a', 0);
+  s += shape(line(rand, [[0.9, 0.58], [0.8, 0.78], [0.68, 0.88], [0.72, 0.7], [0.82, 0.56]], { closed: true }), '#6dba4a', 0);
+  // Purple smoky eye rings, long lashes and arched brows.
+  for (const [x, y] of EYES) {
+    s += shape(line(rand, ellipsePts(x, y, 0.14, 0.105, 14, x < 0.5 ? 0.2 : -0.2), { closed: true }), '#6a3a9c', 7);
+    s += stroke(line(rand, [[x + (x < 0.5 ? -0.13 : 0.13), y - 0.02], [x + (x < 0.5 ? -0.19 : 0.19), y - 0.07]]), 7);
+  }
+  s += stroke(line(rand, [[0.18, 0.27], [0.3, 0.2], [0.44, 0.26]]), 9);
+  s += stroke(line(rand, [[0.82, 0.27], [0.7, 0.2], [0.56, 0.26]]), 9);
+  // Wart on the nose, rosy cheeks, purple lips.
+  s += shape(line(rand, ellipsePts(0.55, 0.52, 0.022, 0.022, 7), { closed: true, wob: 0.001 }), '#4a8a2e', 5);
+  s += shape(line(rand, ellipsePts(0.2, 0.58, 0.06, 0.035, 10), { closed: true }), '#d6e86a', 0);
+  s += shape(line(rand, ellipsePts(0.8, 0.58, 0.06, 0.035, 10), { closed: true }), '#d6e86a', 0);
+  s += shape(line(rand, [[0.36, 0.69], [0.43, 0.65], [0.5, 0.665], [0.57, 0.65], [0.64, 0.69], [0.57, 0.745], [0.5, 0.75], [0.43, 0.745]], { closed: true }), '#5b2a86', 6);
+  s += stroke(line(rand, [[0.2, 0.84], [0.26, 0.9]]), 5);
+  return s;
+}
+
+function devil(rand) {
+  let s = faceBase(rand, '#e8344a');
+  s += shape(line(rand, [[0.08, 0.55], [0.18, 0.78], [0.3, 0.9], [0.27, 0.7], [0.16, 0.54]], { closed: true }), '#bf1f38', 0);
+  s += shape(line(rand, [[0.92, 0.55], [0.82, 0.78], [0.7, 0.9], [0.73, 0.7], [0.84, 0.54]], { closed: true }), '#bf1f38', 0);
+  // Dark slanted brow slashes and glowing yellow eye rings.
+  for (const [x, y] of EYES) {
+    s += shape(line(rand, ellipsePts(x, y, 0.13, 0.095, 14, x < 0.5 ? -0.25 : 0.25), { closed: true }), '#ffd23a', 7);
+  }
+  s += shape(line(rand, [[0.14, 0.27], [0.28, 0.3], [0.44, 0.22], [0.3, 0.25]], { closed: true, wob: 0.003 }), INK, 6);
+  s += shape(line(rand, [[0.86, 0.27], [0.72, 0.3], [0.56, 0.22], [0.7, 0.25]], { closed: true, wob: 0.003 }), INK, 6);
+  // Forehead flame mark, smirk, goatee.
+  s += shape(line(rand, [[0.5, 0.06], [0.45, 0.16], [0.48, 0.2], [0.5, 0.17], [0.52, 0.2], [0.55, 0.16]], { closed: true, wob: 0.002 }), '#ffd23a', 6);
+  s += stroke(line(rand, [[0.3, 0.68], [0.42, 0.72], [0.5, 0.715], [0.6, 0.7], [0.72, 0.64]]), 8);
+  s += shape(line(rand, [[0.43, 0.8], [0.57, 0.8], [0.5, 0.95]], { closed: true, wob: 0.003 }), INK, 6);
+  return s;
+}
+
 /** Order here is the picker order. Ids are mirrored by PAINTS in src/lens/paint.ts. */
 const PAINTS = [
   ['skeleton', skeleton, 11],
@@ -202,19 +186,13 @@ const PAINTS = [
   ['ghost', ghost, 13],
   ['pumpkin', pumpkin, 14],
   ['sugar-skull', sugarSkull, 15],
+  ['witch', witch, 16],
+  ['devil', devil, 17],
 ];
-
-function svg(body) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">
-<defs><filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.2 0.75"/><feComposite in2="SourceGraphic" operator="in"/></filter></defs>
-<g id="art">${body}</g>
-<use href="#art" filter="url(#grain)" opacity="0.18"/>
-</svg>`;
-}
 
 mkdirSync(OUT, { recursive: true });
 for (const [id, draw, seed] of PAINTS) {
-  const png = new Resvg(svg(draw(rng(seed))), { fitTo: { mode: 'width', value: SIZE } }).render().asPng();
+  const png = toPng(svgDoc(draw(rng(seed)), SIZE), SIZE);
   writeFileSync(join(OUT, `${id}.png`), png);
   console.log(`assets/lens/paint/${id}.png ${png.length} bytes`);
 }

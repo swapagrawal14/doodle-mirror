@@ -32,13 +32,19 @@ export const LM = {
 export const SHOULDER_LEFT = 11;
 export const SHOULDER_RIGHT = 12;
 
-export type AccessoryKind = 'fangs' | 'collar' | 'hood' | 'clip';
+export type AccessoryKind = 'fangs' | 'collar' | 'hood' | 'clip' | 'clipRight' | 'hat' | 'forehead';
+
+/** Pieces that sit on the top of the head. */
+const HAT_IDS: readonly string[] = ['witch_hat', 'pumpkin_stem', 'devil_horns'];
 
 /** Item id to placement rule. Unknown ids return null (they are not drawn). */
 export function kindOf(id: string): AccessoryKind | null {
   if (id === 'fangs') return 'fangs';
-  if (id === 'vampire_collar') return 'collar';
-  if (id === 'ghost_hood') return 'hood';
+  if (id === 'vampire_collar' || id === 'bone_collar') return 'collar';
+  if (id === 'ghost_hood' || id === 'mummy_wrap') return 'hood';
+  if (HAT_IDS.includes(id)) return 'hat';
+  if (id === 'mummy_bandage') return 'forehead';
+  if (id === 'clip_tail') return 'clipRight';
   if (id.startsWith('clip_')) return 'clip';
   return null;
 }
@@ -62,11 +68,17 @@ export interface FaceMetrics {
   /** Screen-left cheek, used as the temple anchor. */
   templeX: number;
   templeY: number;
+  /** Screen-right cheek, the anchor for the right clip. */
+  templeRX: number;
+  templeRY: number;
+  /** Forehead top landmark, the anchor for hats and the forehead bandage. */
+  topX: number;
+  topY: number;
 }
 
 export function createFaceMetrics(): FaceMetrics {
   return {
-    faceWidth: 0, roll: 0, ovalX: 0, ovalY: 0, ovalH: 0, mouthWidth: 0, lipX: 0, lipY: 0, chinX: 0, chinY: 0, templeX: 0, templeY: 0,
+    faceWidth: 0, roll: 0, ovalX: 0, ovalY: 0, ovalH: 0, mouthWidth: 0, lipX: 0, lipY: 0, chinX: 0, chinY: 0, templeX: 0, templeY: 0, templeRX: 0, templeRY: 0, topX: 0, topY: 0,
   };
 }
 
@@ -97,6 +109,11 @@ export function computeFaceMetrics(lm: readonly Landmark[], w: number, h: number
   const left = ca.x <= cb.x ? ca : cb;
   out.templeX = left.x * w;
   out.templeY = left.y * h;
+  const right = ca.x <= cb.x ? cb : ca;
+  out.templeRX = right.x * w;
+  out.templeRY = right.y * h;
+  out.topX = top.x * w;
+  out.topY = top.y * h;
   return true;
 }
 
@@ -162,7 +179,30 @@ export function placeItem(item: LensItem, m: FaceMetrics, shoulder: number | nul
       const inset = CONFIG.CLIP_INSET_FACES * m.faceWidth;
       out.x = m.templeX + sinR * rise + cosR * inset;
       out.y = m.templeY - cosR * rise + sinR * inset;
-      out.width = CONFIG.CLIP_WIDTH_PER_FACE * m.faceWidth;
+      out.width = (item.widthPerFace ?? CONFIG.CLIP_WIDTH_PER_FACE) * m.faceWidth;
+      return true;
+    }
+    case 'clipRight': {
+      // Mirror of the clip: the screen-right cheek, shifted toward the face centre (against the eye line direction).
+      const rise = CONFIG.CLIP_RISE_FACES * m.faceWidth;
+      const inset = CONFIG.CLIP_INSET_FACES * m.faceWidth;
+      out.x = m.templeRX + sinR * rise - cosR * inset;
+      out.y = m.templeRY - cosR * rise - sinR * inset;
+      out.width = (item.widthPerFace ?? CONFIG.CLIP_WIDTH_PER_FACE) * m.faceWidth;
+      return true;
+    }
+    case 'hat': {
+      const rise = CONFIG.HAT_RISE_FACES * m.faceWidth;
+      out.x = m.topX + sinR * rise;
+      out.y = m.topY - cosR * rise;
+      out.width = (item.widthPerFace ?? CONFIG.HAT_WIDTH_PER_FACE) * m.faceWidth;
+      return true;
+    }
+    case 'forehead': {
+      const drop = CONFIG.FOREHEAD_DROP_FACES * m.faceWidth;
+      out.x = m.topX - sinR * drop;
+      out.y = m.topY + cosR * drop;
+      out.width = (item.widthPerFace ?? CONFIG.FOREHEAD_WIDTH_PER_FACE) * m.faceWidth;
       return true;
     }
   }

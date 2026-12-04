@@ -27,6 +27,7 @@ Doodle Mirror is a browser toy for Kiroween 2026 (Costume Contest category). **D
 - Live webcam mirror with face, hand and pose tracking (MediaPipe Tasks Vision, on device).
 - Pose classifier choosing among 8 drawn poses: idle, wave, point, thumbs_up, hands_up, open_arms, facepalm, dab.
 - Face patches on top: eyes open/half/closed, mouths A/E/O/M/smile/laugh.
+- Extra lens only costumes behind `?costumes=1` / More costumes (off by default): witch, pumpkin, skeleton, mummy, devil; each may select a face paint. The puppet shows the default skin for them.
 - Costume skins: default, vampire, ghost (each a full pose pack + face patches).
 - Animated spooky background.
 - Record button: 9:16 WebM clip of the stage with mic audio, downloadable.

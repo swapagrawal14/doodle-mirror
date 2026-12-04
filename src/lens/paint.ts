@@ -2,9 +2,9 @@ import { clamp } from '../util/math';
 
 /**
  * Face paint ids. They match the files in assets/lens/paint (written by scripts/gen-paint.mjs) and are the
- * ids that costume skins can reference later. Pure, no DOM.
+ * ids that costumes reference through the "paints" map in lens.json. Pure, no DOM.
  */
-export const PAINT_IDS = ['skeleton', 'vampire', 'ghost', 'pumpkin', 'sugar-skull'] as const;
+export const PAINT_IDS = ['skeleton', 'vampire', 'ghost', 'pumpkin', 'sugar-skull', 'witch', 'devil'] as const;
 export type PaintId = (typeof PAINT_IDS)[number];
 
 export const DEFAULT_PAINT: PaintId = 'skeleton';
@@ -16,6 +16,8 @@ export const PAINT_LABELS: Record<PaintId, string> = {
   ghost: 'Ghost',
   pumpkin: 'Pumpkin',
   'sugar-skull': 'Sugar skull',
+  witch: 'Witch green',
+  devil: 'Devil red',
 };
 
 export function isPaintId(v: unknown): v is PaintId {

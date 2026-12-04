@@ -6,8 +6,8 @@ import { PAINT_IDS, PAINT_LABELS, clampOpacity, isPaintId, paintFile, parsePaint
 const assets = resolve(import.meta.dirname, '../../assets');
 
 describe('paint ids', () => {
-  it('lists the five paints', () => {
-    expect([...PAINT_IDS]).toEqual(['skeleton', 'vampire', 'ghost', 'pumpkin', 'sugar-skull']);
+  it('lists the paints, keeping the original five first', () => {
+    expect([...PAINT_IDS]).toEqual(['skeleton', 'vampire', 'ghost', 'pumpkin', 'sugar-skull', 'witch', 'devil']);
     for (const id of PAINT_IDS) expect(PAINT_LABELS[id]).toBeTruthy();
   });
 

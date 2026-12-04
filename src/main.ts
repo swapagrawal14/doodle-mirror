@@ -15,7 +15,8 @@ import { createStage, fitAspect } from './render/stage';
 import { LensRenderer } from './render/lens';
 import { Costumes } from './render/costumes';
 import { AccessoryTracker } from './lens/accessories';
-import { itemsForSkin } from './lens/costumes';
+import { EXTRA_COSTUMES, costumePaint, extraItemIds, isExtraCostume, itemsForSkin, puppetSkinFor, type CostumeId } from './lens/costumes';
+import { createCostumeToggle } from './ui/costume-controls';
 import { Segmenter } from './tracking/segmenter';
 import { addLensSliders } from './ui/lens-sliders';
 import { FeatureExtractor } from './tracking/features';
@@ -129,7 +130,7 @@ async function boot(): Promise<void> {
   // Skin swap: keep the old skin until the new one is decoded; on failure fall back to default.
   const layout = computeLayout(manifest.canvas);
   /** The costume chosen in the UI. In lens mode it picks the accessory set. */
-  let activeSkin: SkinId = 'default';
+  let activeSkin: CostumeId = 'default';
   /** The skin currently loaded into the puppet rig or legacy character. */
   let puppetSkin: SkinId = 'default';
   let swapToken = 0;
@@ -251,8 +252,8 @@ async function boot(): Promise<void> {
         if (paintOn && paintId !== want) ensurePaint();
       });
   };
-  if (lens) {
-    createPaintControls(
+  const paintCtl = lens
+    ? createPaintControls(
       controls.element,
       {
         onToggle: (on) => {
@@ -267,8 +268,29 @@ async function boot(): Promise<void> {
         onOpacity: (v) => (paintOpacity = clampOpacity(v, paintOpacity)),
       },
       { on: paintOn, paint: paintId, opacity: paintOpacity },
+      )
+    : null;
+  if (lens && paintOn) ensurePaint();
+  // More costumes: off unless ?costumes=1 or the stored toggle says so. Their sprites load when first switched on.
+  let extrasOn = lens !== null && costumes !== null && resolveFlag('costumes', window.location.search, airStorage, false);
+  if (lens && costumes) {
+    const cs = costumes;
+    const extraChips = controls.addCostumes(EXTRA_COSTUMES);
+    const applyExtras = (): void => {
+      extraChips.setVisible(extrasOn);
+      if (extrasOn) cs.loadItems(extraItemIds(cs.manifest)).catch((err: unknown) => console.warn('Extra costumes failed to load', err));
+    };
+    createCostumeToggle(
+      controls.element,
+      (on) => {
+        extrasOn = on;
+        persistFlag('costumes', on, airStorage);
+        applyExtras();
+        if (!on && isExtraCostume(activeSkin)) void selectSkin('default');
+      },
+      extrasOn,
     );
-    if (paintOn) ensurePaint();
+    applyExtras();
   }
   const setMode = (next: AppMode): void => {
     if (next === mode || !lens) return;
@@ -281,7 +303,13 @@ async function boot(): Promise<void> {
     if (mode === 'puppet') {
       debug.setTarget(stage.canvas);
       // Bring the puppet to the costume chosen while in lens mode.
-      if (puppetSkin !== activeSkin) void selectPuppetSkin(activeSkin).then(() => (activeSkin = puppetSkin, controls.setSkin(activeSkin)));
+      const want = puppetSkinFor(activeSkin);
+      if (puppetSkin !== want) {
+        void selectPuppetSkin(want).then(() => {
+          if (!isExtraCostume(activeSkin)) activeSkin = puppetSkin;
+          controls.setSkin(activeSkin);
+        });
+      }
     } else {
       applyAccessories();
     }
@@ -291,20 +319,31 @@ async function boot(): Promise<void> {
     controls.setRecordAvailable(false);
     controls.notify('This browser cannot record clips. Try Chrome, Edge or Firefox.');
   }
-  const selectSkin = async (id: SkinId): Promise<void> => {
+  const selectSkin = async (id: CostumeId): Promise<void> => {
     if (lensActive()) {
       if (id === activeSkin) return;
       activeSkin = id;
       applyAccessories();
       controls.setSkin(id);
+      // A costume with a paint selects it. The Face paint toggle still decides whether it shows.
+      const cp = costumes ? costumePaint(costumes.manifest, id) : null;
+      if (cp) {
+        paintId = cp;
+        paintCtl?.setPaint(cp);
+        if (paintOn) ensurePaint();
+      }
       // Fog poof over the middle of the lens frame, scaled from the 1080x1920 stage it was drawn for.
       const k = lensPoofScale();
       background.poof(lensOut.width / 2 / k, (lensOut.height * 0.5) / k, performance.now());
       return;
     }
-    await selectPuppetSkin(id);
-    activeSkin = puppetSkin;
+    // Lens only costumes have no puppet art: the puppet shows the default skin for them.
+    const previous = activeSkin;
+    const swaps = puppetSkinFor(id) !== puppetSkin;
+    await selectPuppetSkin(puppetSkinFor(id));
+    activeSkin = isExtraCostume(id) ? id : puppetSkin;
     controls.setSkin(activeSkin);
+    if (!swaps && id !== previous) background.poof(layout.centreX, layout.floorLineY - (manifest.canvas.floorY * layout.scale) / 2, performance.now());
   };
   const lensPoofScale = (): number => Math.max(0.2, (lensOut.height / CONFIG.STAGE_H) * 1.6);
   const selectPuppetSkin = async (id: SkinId): Promise<void> => {

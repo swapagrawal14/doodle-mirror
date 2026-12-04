@@ -147,6 +147,21 @@ body {
   gap: 0.4rem;
 }
 
+/* The outfit bar scrolls sideways when the extra costumes make it wider than the screen. */
+.chip-group.costumes {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
+}
+
+.chip-group.costumes > .chip {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+}
+
 .chip {
   min-height: 44px;
   padding: 0.4rem 0.9rem;

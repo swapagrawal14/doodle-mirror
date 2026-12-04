@@ -1,6 +1,6 @@
 import { CONFIG } from '../config';
 import type { ItemState } from '../lens/accessories';
-import { parseLensManifest, type LensItem, type LensManifest } from '../lens/costumes';
+import { coreItemIds, parseLensManifest, type LensItem, type LensManifest } from '../lens/costumes';
 
 const INK = '#120f17';
 const OFFSETS: ReadonlyArray<readonly [number, number]> = [
@@ -45,21 +45,30 @@ export class Costumes {
 
   private constructor(readonly manifest: LensManifest) {}
 
+  /** Loads lens.json and the sprites of the default, vampire and ghost skins. The extra costumes load on `loadItems`. */
   static async load(): Promise<Costumes> {
-    const base = `${import.meta.env.BASE_URL}assets/`;
-    const res = await fetch(`${base}lens/lens.json`);
+    const res = await fetch(`${Costumes.base}lens/lens.json`);
     if (!res.ok) throw new Error(`lens.json failed to load (${res.status})`);
     const manifest = parseLensManifest(await res.json());
     const c = new Costumes(manifest);
+    await c.loadItems(coreItemIds(manifest));
+    return c;
+  }
+
+  private static readonly base = `${import.meta.env.BASE_URL}assets/`;
+
+  /** Loads the sprites for these item ids that are not loaded yet. Unknown ids are ignored. */
+  async loadItems(ids: readonly string[]): Promise<void> {
     await Promise.all(
-      Object.values(manifest.items).map(async (item) => {
+      ids.map(async (id) => {
+        const item = this.manifest.items[id];
+        if (!item || this.sprites.has(id)) return;
         const img = new Image();
-        img.src = `${base}${item.file}`;
+        img.src = `${Costumes.base}${item.file}`;
         await img.decode();
-        c.sprites.set(item.id, buildSprite(img, item));
+        this.sprites.set(id, buildSprite(img, item));
       }),
     );
-    return c;
   }
 
   /** Draws one smoothed item. Allocation free. */
