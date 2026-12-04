@@ -45,6 +45,9 @@ import { frameLayout, stripLayout } from './booth/layout';
 import { boothFilename } from './booth/filename';
 import { isShareAbort, shareMethod } from './booth/share';
 import { canvasToPng, composeBooth } from './render/booth-frame';
+import { VoiceEngine } from './audio/voice-engine';
+import { voiceFromSearch } from './audio/presets';
+import { createVoiceControls } from './ui/voice-controls';
 import { Recorder, pickRecordSource, type AppMode } from './record/recorder';
 import { computeLayout } from './render/layout';
 import { createStartScreen } from './ui/start-screen';
@@ -339,6 +342,54 @@ async function boot(): Promise<void> {
     );
     if (fxOn) ensureFx();
   }
+  // Monster voice and sound fx: off unless ?voice=vampire|ghost|monster, ?sfx=1 or the stored toggles. The AudioContext
+  // is only created inside a click or key handler, so the browser autoplay rules are met.
+  const voiceEngine = new VoiceEngine();
+  const voiceParam = voiceFromSearch(window.location.search);
+  voiceEngine.voice = voiceParam ?? 'off';
+  voiceEngine.panelOn = voiceParam === 'off' ? false : voiceParam !== null || resolveFlag('voice', '', airStorage, false);
+  voiceEngine.sfx = resolveFlag('sfx', window.location.search, airStorage, false);
+  recorder.audioRouter = {
+    wants: () => voiceEngine.wantsRecording(),
+    attach: (mic) => voiceEngine.attachRecording(mic),
+    detach: () => voiceEngine.detachRecording(),
+  };
+  createVoiceControls(
+    controls.element,
+    {
+      onPanel: (on) => {
+        voiceEngine.panelOn = on;
+        persistFlag('voice', on, airStorage);
+        voiceEngine.ensureContext();
+        voiceEngine.update();
+      },
+      onVoice: (v) => {
+        voiceEngine.voice = v;
+        voiceEngine.ensureContext();
+        voiceEngine.update();
+      },
+      onHeadphones: (on) => {
+        voiceEngine.headphones = on;
+        voiceEngine.update();
+      },
+      onSfx: (on) => {
+        voiceEngine.sfx = on;
+        persistFlag('sfx', on, airStorage);
+        if (on) voiceEngine.ensureContext();
+      },
+    },
+    { panelOn: voiceEngine.panelOn, voice: voiceEngine.voice, sfx: voiceEngine.sfx },
+  );
+  // ?sfx=1 on load: make the context on the first gesture so effects can play.
+  if (voiceEngine.sfx) {
+    const unlock = (): void => {
+      voiceEngine.ensureContext();
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+  }
   // Photo booth: off unless ?booth=1 or the stored toggle says so. Lens mode only. The countdown is a DOM overlay, so it is not in the photo.
   const boothOpts: BoothOptions = {
     countdownS: CONFIG.BOOTH_COUNTDOWN_S,
@@ -490,6 +541,7 @@ async function boot(): Promise<void> {
       // Fog poof over the middle of the lens frame, scaled from the 1080x1920 stage it was drawn for.
       const k = lensPoofScale();
       background.poof(lensOut.width / 2 / k, (lensOut.height * 0.5) / k, performance.now());
+      voiceEngine.play('poof');
       return;
     }
     // Lens only costumes have no puppet art: the puppet shows the default skin for them.
@@ -634,9 +686,15 @@ async function boot(): Promise<void> {
       pool.setCap(particleCap(segmenter ? segmenter.interval : 1));
       if (accessories.hasFace) {
         const m = accessories.faceMetrics;
-        if (e.blink) emitBats(pool, m, Math.random);
+        if (e.blink) {
+          emitBats(pool, m, Math.random);
+          voiceEngine.play('bats');
+        }
         if (e.breath) emitPuff(pool, m, Math.random);
-        if (e.smile) emitSparkles(pool, m, Math.random);
+        if (e.smile) {
+          emitSparkles(pool, m, Math.random);
+          voiceEngine.play('sparkle');
+        }
         if (e.brows) bounce.kick();
       }
       if (e.wave && lensActive()) void selectSkin(nextCostume(waveOrder(), activeSkin));

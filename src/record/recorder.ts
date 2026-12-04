@@ -36,6 +36,15 @@ export function remainingSeconds(elapsedMs: number, maxSeconds: number = CONFIG.
   return Math.max(0, Math.ceil(maxSeconds - elapsedMs / 1000));
 }
 
+/** Optional audio routing (Monster voice). When absent or not wanted, the raw mic tracks are muxed as before. */
+export interface AudioRouter {
+  wants(): boolean;
+  /** Returns the stream to mux (processed mic plus sfx). */
+  attach(mic: MediaStream | null): MediaStream | null;
+  /** Called once the recording ends. Releases the graph and stops the mic. */
+  detach(): void;
+}
+
 export type AppMode = 'lens' | 'puppet';
 
 /** The canvas to record: the lens composite in lens mode, the rig stage in puppet mode. */
@@ -51,6 +60,9 @@ export class Recorder {
   private recorder: MediaRecorder | null = null;
   private timer = 0;
   private chunks: Blob[] = [];
+
+  /** Set by main.ts when the Monster voice feature exists. Null keeps the original behaviour. */
+  audioRouter: AudioRouter | null = null;
 
   constructor(public canvas: HTMLCanvasElement) {}
 
@@ -74,7 +86,11 @@ export class Recorder {
       console.warn('Microphone unavailable, recording without audio', err);
     }
     const stream = this.canvas.captureStream(CONFIG.RECORD_FPS);
-    if (mic) for (const track of mic.getAudioTracks()) stream.addTrack(track);
+    const router = this.audioRouter?.wants() ? this.audioRouter : null;
+    if (router) {
+      const processed = router.attach(mic);
+      if (processed) for (const track of processed.getAudioTracks()) stream.addTrack(track);
+    } else if (mic) for (const track of mic.getAudioTracks()) stream.addTrack(track);
 
     this.chunks = [];
     const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
@@ -85,6 +101,7 @@ export class Recorder {
       window.clearInterval(this.timer);
       for (const track of stream.getTracks()) track.stop();
       this.recorder = null;
+      router?.detach();
       onClip({
         blob: new Blob(this.chunks, { type: mime }),
         filename: clipFilename(new Date(), mime),

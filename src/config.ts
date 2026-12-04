@@ -343,6 +343,23 @@ export const CONFIG = {
 
   // Extra costumes (lens/costumes.ts, assets/lens/lens.json). Off by default: ?costumes=1 or the More costumes button.
   // The five pieces are lens only; the puppet shows the default skin for them.
+
+  // Monster voice and sound fx (src/audio). Off by default: ?voice=vampire|ghost|monster, ?sfx=1 or the buttons.
+  /**
+   * Voice presets. pitchSemitones: negative is deeper. reverb: impulse length (s), decay exponent, wet gain.
+   * echo: delay (s), feedback (below 1), wet gain. distortion: waveshaper drive (0 clean) and output trim.
+   */
+  VOICE_PRESETS: {
+    vampire: { pitchSemitones: -3, reverb: { seconds: 0.9, decay: 3, wet: 0.22 }, echo: null, distortion: null },
+    ghost: { pitchSemitones: 4, reverb: null, echo: { delayS: 0.28, feedback: 0.42, wet: 0.4 }, distortion: null },
+    monster: { pitchSemitones: -7, reverb: null, echo: null, distortion: { drive: 14, trim: 0.5 } },
+  },
+  /** Pitch shifter delay window (s). Longer is smoother for deep voices but adds latency and slight stutter. */
+  VOICE_WINDOW_S: 0.1,
+  /** Samples in the generated ramp, crossfade and distortion curve tables. */
+  VOICE_TABLE_SIZE: 2048,
+  /** Master gain of the sound effects. */
+  SFX_GAIN: 0.35,
 } as const;
 
 export type Config = typeof CONFIG;
