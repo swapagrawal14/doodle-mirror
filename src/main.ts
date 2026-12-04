@@ -1,5 +1,5 @@
 import './ui/styles.css';
-import { loadManifest, type SkinId } from './assets/manifest';
+import { loadManifest, type EyeState, type SkinId, type Viseme } from './assets/manifest';
 import { EyeTracker } from './face/eyes';
 import { VisemeTracker } from './face/visemes';
 import { createScores, scorePoses } from './pose/classifier';
@@ -7,10 +7,15 @@ import { Hysteresis } from './pose/hysteresis';
 import { AssetStore } from './render/asset-store';
 import { Background } from './render/background';
 import { Character } from './render/character';
+import { RigRenderer } from './render/rig';
+import { RigSolver } from './rig/solver';
+import { mouthShape, eyeStatesFromBlendshapes } from './rig/face';
+import { ema } from './util/math';
 import { createStage } from './render/stage';
 import { FeatureExtractor } from './tracking/features';
 import { CONFIG } from './config';
 import { Tracker } from './tracking/tracker';
+import type { TrackingResult } from './tracking/types';
 import { CameraFailure, onVideoFrames, startCamera } from './ui/camera';
 import { createControlBar } from './ui/controls';
 import { createDebugOverlay } from './ui/debug';
@@ -39,10 +44,25 @@ async function boot(): Promise<void> {
   });
   const background = new Background(plate, manifest.background);
 
+  // Rig mode is the default. If WebGL or the rig assets are unavailable, fall back to the legacy pose mode.
+  let rig: RigRenderer | null = null;
+  if (CONFIG.RIG_MODE) {
+    try {
+      const rigManifest = await assets.loadRigManifest();
+      rig = new RigRenderer(manifest, rigManifest);
+      rig.prepareSkin('default', await assets.loadRigSkin('default'));
+      rig.setSkin('default', skin);
+    } catch (err) {
+      console.warn('Rig mode unavailable, using the legacy pose mode', err);
+      rig = null;
+    }
+  }
+
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const applyMotion = (): void => {
     background.reduced = motionQuery.matches;
     character.motionScale = motionQuery.matches ? CONFIG.REDUCED_MOTION_FACTOR : 1;
+    if (rig) rig.motionScale = character.motionScale;
   };
   applyMotion();
   motionQuery.addEventListener('change', applyMotion);
@@ -110,23 +130,71 @@ async function boot(): Promise<void> {
       controls.setSkin(activeSkin);
       return;
     }
+    if (rig) {
+      try {
+        rig.prepareSkin(target, await assets.loadRigSkin(target));
+        rig.setSkin(target, next);
+      } catch (err) {
+        console.warn(`Rig skin "${target}" failed to load, keeping the current skin`, err);
+        controls.setSkin(activeSkin);
+        return;
+      }
+    }
     character.setSkin(next);
     activeSkin = target;
     controls.setSkin(target);
     background.poof(layout.centreX, layout.floorLineY - (manifest.canvas.floorY * layout.scale) / 2, performance.now());
   };
   // Decode the other skins in the idle moment so swaps are instant.
-  for (const id of ['vampire', 'ghost'] as const) assets.loadSkin(id).catch(() => undefined);
+  for (const id of ['vampire', 'ghost'] as const) {
+    assets.loadSkin(id).catch(() => undefined);
+    if (rig) assets.loadRigSkin(id).catch(() => undefined);
+  }
 
   const eyes = new EyeTracker();
   const visemes = new VisemeTracker();
   let tracking = false;
 
+  const solver = new RigSolver();
+  const blink = { left: 'open' as EyeState, right: 'open' as EyeState };
+  const mouth = { patch: 'smile' as Viseme, scaleY: 1 };
+  let jaw = 0;
+  let aspect = 4 / 3;
+  let latest: TrackingResult | null = null;
+
+  /** Rig mode: pose landmarks drive the bones, blendshapes drive the face every frame. */
+  const driveRig = (r: RigRenderer, now: number): void => {
+    const result = tracking ? latest : null;
+    const pose = solver.update(result && result.hasPose ? result.pose : null, aspect, now);
+    const face = result && result.hasFace ? result.face : null;
+    const autoEye = eyes.update(face, now, aspect);
+    if (face && eyeStatesFromBlendshapes(face.blendshapes, blink)) {
+      r.face.eyeLeft = blink.left;
+      r.face.eyeRight = blink.right;
+    } else {
+      r.face.eyeLeft = r.face.eyeRight = autoEye;
+    }
+    if (face) {
+      const bs = face.blendshapes;
+      jaw = ema(jaw, bs.get('jawOpen') ?? 0, CONFIG.RIG_JAW_EMA);
+      const smile = ((bs.get('mouthSmileLeft') ?? 0) + (bs.get('mouthSmileRight') ?? 0)) / 2;
+      mouthShape(jaw, bs.get('mouthFunnel') ?? 0, smile, mouth);
+    } else {
+      jaw = 0;
+      mouth.patch = 'smile';
+      mouth.scaleY = 1;
+    }
+    r.face.mouth = mouth.patch;
+    r.face.mouthScaleY = mouth.scaleY;
+    r.draw(stage.ctx, pose, now);
+  };
+
   const render = (now: number): void => {
-    if (!tracking) character.setFace(eyes.update(null, now), 'M', false);
+    if (!rig && !tracking) character.setFace(eyes.update(null, now), 'M', false);
     const { ctx } = stage;
     background.draw(ctx, now);
-    character.draw(ctx, now);
+    if (rig) driveRig(rig, now);
+    else character.draw(ctx, now);
     background.drawPoof(ctx, now);
     requestAnimationFrame(render);
   };
@@ -143,7 +211,12 @@ async function boot(): Promise<void> {
       const [tracker] = await Promise.all([Tracker.create(), startCamera(video)]);
       onVideoFrames(video, (now) => {
         const result = tracker.detect(video, now);
-        const aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
+        aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
+        latest = result;
+        if (rig) {
+          debug.update({ result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
+          return;
+        }
         const features = extractor.compute(result, aspect);
         const { pose, changed } = hysteresis.update(features.valid ? scorePoses(features, scores) : null);
         if (changed) character.setPose(pose, performance.now());

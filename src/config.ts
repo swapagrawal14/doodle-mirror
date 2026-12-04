@@ -106,6 +106,39 @@ export const CONFIG = {
   /** Multiplier on background motion when prefers-reduced-motion is set. */
   REDUCED_MOTION_FACTOR: 0.25,
 
+  // Rig mode (live mirror)
+  /** Default mode: live rig. false keeps the legacy pose-classifier path. */
+  RIG_MODE: true,
+  /** One Euro filter for bone angles, lean and bob. */
+  ONE_EURO_MIN_CUTOFF: 1.0,
+  ONE_EURO_BETA: 0.02,
+  ONE_EURO_D_CUTOFF: 1.0,
+  /** Arm mesh grid: cells across and down. */
+  RIG_MESH_COLS: 10,
+  RIG_MESH_ROWS: 40,
+  /** Width in rig px of the smoothstep skin-weight blend centred on the elbow. */
+  ELBOW_BLEND_PX: 80,
+  /** Max whole-body lean from the shoulder line, degrees. */
+  LEAN_MAX_DEG: 8,
+  /** A bone with a landmark below this visibility eases to rest. */
+  RIG_VISIBILITY_MIN: 0.5,
+  /** Time to ease a bone to rest (and back), ms. */
+  REST_EASE_MS: 300,
+  /** Shoulder height to vertical bob: stage px per unit of normalized image height, and its clamp. */
+  BOB_GAIN_PX: 300,
+  BOB_MAX_PX: 14,
+  /** Time constant of the slow shoulder-height baseline, ms. */
+  BOB_BASELINE_MS: 4000,
+  /** Mouth: mouthFunnel above this shows O, mouthSmile above this shows the smile. */
+  RIG_FUNNEL_O: 0.45,
+  RIG_SMILE: 0.45,
+  /** jawOpen below this reads as a closed mouth (M patch). */
+  RIG_JAW_CLOSED: 0.06,
+  /** Smallest vertical scale of the open mouth patch. */
+  RIG_MOUTH_MIN_SCALE: 0.2,
+  /** EMA alpha for jawOpen. */
+  RIG_JAW_EMA: 0.6,
+
   // Recording
   RECORD_MAX_SECONDS: 30,
   RECORD_FPS: 30,
