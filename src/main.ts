@@ -1055,7 +1055,7 @@ async function boot(): Promise<void> {
     CONFIG.LOWPOWER_EMA,
     CONFIG.LOWPOWER_DWELL_FRAMES,
   );
-  const lowPowerWatch = new LowPowerWatch(CONFIG.LOWPOWER_AUTO_FPS, CONFIG.LOWPOWER_AUTO_HOLD_MS);
+  const lowPowerWatch = new LowPowerWatch(CONFIG.LOWPOWER_AUTO_FPS, CONFIG.LOWPOWER_AUTO_HOLD_MS, CONFIG.LOWPOWER_AUTO_WARMUP_MS);
   const lowPowerMeter = new FpsMeter(CONFIG.LOWPOWER_EMA);
   let lowPowerAuto = lens !== null;
   const toast = createToast(app);
@@ -1232,11 +1232,7 @@ async function boot(): Promise<void> {
             .finally(() => detectGate.end(t0, performance.now()));
           return;
         }
-        // Puppet: a pass that overran the budget makes the tracker rest for the overrun, so the render loop gets the time back.
-        if (!detectGate.tryBegin(now)) return;
-        const t0 = performance.now();
         const result = tracker.detect(video, now, n);
-        detectGate.end(t0, performance.now());
         aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
         latest = result;
         trackVersion++;

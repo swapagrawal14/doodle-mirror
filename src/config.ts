@@ -22,8 +22,6 @@ export const CONFIG = {
   WRIST_HISTORY_FRAMES: 10,
   /** Hand landmarker runs every Nth frame. */
   HAND_EVERY_N_FRAMES: 2,
-  /** Puppet runs pose on every Nth tracked frame (offset so it alternates with the hand pass); the last pose is kept in between. */
-  PUPPET_POSE_EVERY_N_FRAMES: 2,
 
   // Eyes
   /** EAR above this is open. */
@@ -525,6 +523,8 @@ export const CONFIG = {
   /** Automatic switch on: fps under this for LOWPOWER_AUTO_HOLD_MS in a row (never at startup). */
   LOWPOWER_AUTO_FPS: 15,
   LOWPOWER_AUTO_HOLD_MS: 5000,
+  /** The automatic watch ignores the first this many ms of rendering (model load, camera warm-up). */
+  LOWPOWER_AUTO_WARMUP_MS: 4000,
   /** Service worker cache name prefix. The build appends a content version, so old caches are deleted on activate. */
   SW_CACHE_PREFIX: 'doodle-mirror-',
   /** Fade duration of the skin swap poof when prefers-reduced-motion is set, ms (the normal fog burst is POOF_MS). */

@@ -241,7 +241,7 @@ void main() {
     cel = mix(rawCam, cel, scale);
   }
   // Outside the cut-out the person colour is ink, so the outline never shows the real room behind it.
-  cel = mix(INK, cel, a);
+  cel = mix(INK, cel, max(a, keep)); // eyes and mouth never turn to ink when the mask misses them
   float inkMul = 1.0 - keep;
   vec3 col = mix(cel, INK, max(inkL, inkS) * inkMul);
   float a2 = max(a, inkS);

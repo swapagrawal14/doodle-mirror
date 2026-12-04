@@ -131,7 +131,7 @@ export class Tracker {
   beginFrame(tsMs: number, needs: TrackerNeeds): { ts: number; plan: FramePlan } {
     const ts = tsMs > this.lastTs ? tsMs : this.lastTs + 1;
     this.lastTs = ts;
-    plan(this.frame++, needs, CONFIG.HAND_EVERY_N_FRAMES, CONFIG.LENS_POSE_EVERY_N_FRAMES, this.framePlan, CONFIG.PUPPET_POSE_EVERY_N_FRAMES);
+    plan(this.frame++, needs, CONFIG.HAND_EVERY_N_FRAMES, CONFIG.LENS_POSE_EVERY_N_FRAMES, this.framePlan);
     return { ts, plan: this.framePlan };
   }
 

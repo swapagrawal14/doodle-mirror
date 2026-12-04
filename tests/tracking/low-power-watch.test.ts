@@ -12,6 +12,12 @@ describe('LowPowerWatch', () => {
     const w = new LowPowerWatch(15, 5000);
     expect(feed(w, 0, 60, 0)).toBe(-1);
   });
+  it('ignores a slow warm-up, then needs the full hold time', () => {
+    const w = new LowPowerWatch(15, 5000, 4000);
+    expect(feed(w, 0, 4, 5)).toBe(-1);
+    expect(feed(w, 4100, 4, 5)).toBe(-1);
+    expect(feed(w, 8100, 3, 5)).toBeGreaterThan(0);
+  });
   it('does not trigger at 30 fps or exactly 15 fps', () => {
     const w = new LowPowerWatch(15, 5000);
     expect(feed(w, 0, 60, 30)).toBe(-1);
