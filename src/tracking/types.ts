@@ -1,3 +1,5 @@
+import { mirrorX } from '../camera/facing';
+
 export interface Landmark {
   x: number;
   y: number;
@@ -45,7 +47,7 @@ export function createTrackingResult(): TrackingResult {
   };
 }
 
-interface RawLandmark {
+export interface RawLandmark {
   x: number;
   y: number;
   z: number;
@@ -58,7 +60,7 @@ export function copyMirrored(src: readonly RawLandmark[], dst: Landmark[], mirro
   for (let i = 0; i < n; i++) {
     const s = src[i];
     const d = dst[i];
-    d.x = mirror ? 1 - s.x : s.x;
+    d.x = mirrorX(s.x, mirror);
     d.y = s.y;
     d.z = s.z;
     d.visibility = s.visibility ?? 1;

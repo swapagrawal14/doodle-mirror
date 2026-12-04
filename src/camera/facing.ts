@@ -1,4 +1,5 @@
 /** Front/back camera state. Pure and DOM-free so it can be unit tested. */
+import { CONFIG } from '../config';
 
 export type Facing = 'user' | 'environment';
 
@@ -27,11 +28,35 @@ export interface CameraRequest {
   deviceId?: string | null;
 }
 
-/** getUserMedia video constraints. `deviceId` wins over `facingMode`; `facingMode` is `ideal` so a laptop still opens. */
-export function videoConstraints(req: CameraRequest): MediaTrackConstraints {
-  const size = { width: { ideal: 640 }, height: { ideal: 480 } };
+function sizeConstraints(rung: { width: number; height: number }): MediaTrackConstraints {
+  return {
+    width: { ideal: rung.width },
+    height: { ideal: rung.height },
+    frameRate: { ideal: CONFIG.CAMERA_FPS, max: CONFIG.CAMERA_FPS },
+  };
+}
+
+function withTarget(req: CameraRequest, size: MediaTrackConstraints): MediaTrackConstraints {
   if (req.deviceId) return { deviceId: { exact: req.deviceId }, ...size };
   return { facingMode: { ideal: req.facing }, ...size };
+}
+
+/**
+ * getUserMedia video constraints for the best rung (1280x720 ideal, 30 fps). `deviceId` wins over `facingMode`;
+ * `facingMode` is `ideal` so a laptop still opens.
+ */
+export function videoConstraints(req: CameraRequest): MediaTrackConstraints {
+  return withTarget(req, sizeConstraints(CONFIG.CAMERA_RESOLUTIONS[0]));
+}
+
+/** Constraints to try in order: 1280x720, then 960x540, then 640x480. The deviceId or facingMode is kept on every rung. */
+export function cameraAttempts(req: CameraRequest): MediaTrackConstraints[] {
+  return CONFIG.CAMERA_RESOLUTIONS.map((rung) => withTarget(req, sizeConstraints(rung)));
+}
+
+/** Selfie mirror for a normalised x: 1 - x when `mirror`, else unchanged. */
+export function mirrorX(x: number, mirror: boolean): number {
+  return mirror ? 1 - x : x;
 }
 
 /**

@@ -32,6 +32,53 @@ export function lensSize(videoW: number, videoH: number, maxHeight: number): { w
   return { w: w - (w % 2), h: h - (h % 2) };
 }
 
+/**
+ * Lens canvas backing size. It has the video aspect and covers the CSS box at `min(dpr, LENS_DPR_CAP) * resScale`
+ * device pixels per CSS pixel. The long side is capped at `LENS_MAX_SIDE`, the short side is never under
+ * `LENS_MIN_SHORT_SIDE`, and both are even. `pxScale` is backing pixels per CSS pixel (the ink width multiplier).
+ */
+export function outputSize(
+  videoW: number,
+  videoH: number,
+  cssW: number,
+  cssH: number,
+  dpr: number,
+  resScale: number,
+): { w: number; h: number; pxScale: number } {
+  const aspect = videoW > 0 && videoH > 0 ? videoW / videoH : cssW > 0 && cssH > 0 ? cssW / cssH : 1;
+  const k = Math.min(Math.max(1, dpr || 1), CONFIG.LENS_DPR_CAP) * (resScale > 0 ? resScale : 1);
+  let w = Math.max(2, cssW) * k;
+  let h = w / aspect;
+  const long = Math.max(w, h);
+  if (long > CONFIG.LENS_MAX_SIDE) {
+    const f = CONFIG.LENS_MAX_SIDE / long;
+    w *= f;
+    h *= f;
+  }
+  const short = Math.min(w, h);
+  if (short < CONFIG.LENS_MIN_SHORT_SIDE) {
+    const f = CONFIG.LENS_MIN_SHORT_SIDE / short;
+    w *= f;
+    h *= f;
+  }
+  const ew = Math.max(2, 2 * Math.round(w / 2));
+  const eh = Math.max(2, 2 * Math.round(h / 2));
+  return { w: ew, h: eh, pxScale: ew / Math.max(1, cssW) };
+}
+
+/**
+ * Horizontal video texture coordinate for output coordinate `u`. The selfie mirror flips it (the GLSL `cam()` and the
+ * mask lookup in lens.ts use the same rule, so the mask always lines up with the picture).
+ */
+export function videoSampleU(u: number, mirror: boolean): number {
+  return mirror ? 1 - u : u;
+}
+
+/** Horizontal coordinate of the background image. It is never flipped, so painted scenery and any text on it read correctly. */
+export function backgroundSampleU(u: number): number {
+  return u;
+}
+
 /** Size of the downscaled smoothing and ink passes. */
 export function passSize(w: number, h: number, scale: number): { w: number; h: number } {
   const s = Math.min(1, Math.max(0.25, scale));

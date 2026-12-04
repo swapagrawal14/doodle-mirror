@@ -147,8 +147,32 @@ export const CONFIG = {
   RECORD_COUNTDOWN_S: 3,
 
   // Doodle Lens (render/lens.ts)
-  /** The lens canvas is never taller than this (720p). */
-  LENS_MAX_HEIGHT: 720,
+  /** Camera sizes asked for in order (ideal, not exact): 720p, then 540p, then VGA. */
+  CAMERA_RESOLUTIONS: [
+    { width: 1280, height: 720 },
+    { width: 960, height: 540 },
+    { width: 640, height: 480 },
+  ] as readonly { width: number; height: number }[],
+  /** Camera frame rate asked for (ideal and max). */
+  CAMERA_FPS: 30,
+  /** The lens canvas long side never exceeds this many pixels. */
+  LENS_MAX_SIDE: 1280,
+  /** The lens canvas short side is never smaller than this, so the picture stays sharp. */
+  LENS_MIN_SHORT_SIDE: 480,
+  /** devicePixelRatio is capped here when sizing the lens canvas. */
+  LENS_DPR_CAP: 2,
+  /** Resolution scale rungs of the ResGovernor, best first. */
+  LENS_RES_STEPS: [1, 0.875, 0.75] as readonly number[],
+  /** The resolution scale never goes below this (a sharp look). */
+  LENS_MIN_RES_SCALE: 0.75,
+  /** The ResGovernor drops one rung when the smoothed frame rate stays under this. */
+  LENS_RES_DROP_FPS: 26,
+  /** The ResGovernor raises one rung when the smoothed frame rate stays above this. */
+  LENS_RES_RAISE_FPS: 50,
+  /** Frames under LENS_RES_DROP_FPS before a drop. */
+  LENS_RES_DROP_DWELL_FRAMES: 60,
+  /** Frames above LENS_RES_RAISE_FPS before a raise (longer than the drop dwell, so it cannot flip-flop). */
+  LENS_RES_RAISE_DWELL_FRAMES: 240,
   /** Smoothing and ink passes run at this fraction of the lens size. Lower it on slow phones. */
   LENS_SCALE: 0.75,
   /** Kuwahara radius in pass pixels (0 = off, max 4). */

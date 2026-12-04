@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSwitchCamera, nextDeviceId, resolveFacing, shouldMirror, toggleFacing, videoConstraints } from '../../src/camera/facing';
+import { cameraAttempts, canSwitchCamera, mirrorX, nextDeviceId, resolveFacing, shouldMirror, toggleFacing, videoConstraints } from '../../src/camera/facing';
 
 describe('camera facing', () => {
   it('toggles between front and back', () => {
@@ -24,6 +24,40 @@ describe('camera facing', () => {
     const c = videoConstraints({ facing: 'user', deviceId: 'abc' });
     expect(c.deviceId).toEqual({ exact: 'abc' });
     expect(c.facingMode).toBeUndefined();
+  });
+
+  it('asks for 1280x720 ideal at 30 fps first', () => {
+    const c = videoConstraints({ facing: 'user' });
+    expect(c.width).toEqual({ ideal: 1280 });
+    expect(c.height).toEqual({ ideal: 720 });
+    expect(c.frameRate).toEqual({ ideal: 30, max: 30 });
+  });
+
+  it('falls back 1280x720, 960x540, 640x480, all at 30 fps', () => {
+    const list = cameraAttempts({ facing: 'user' });
+    expect(list.map((c) => [c.width, c.height])).toEqual([
+      [{ ideal: 1280 }, { ideal: 720 }],
+      [{ ideal: 960 }, { ideal: 540 }],
+      [{ ideal: 640 }, { ideal: 480 }],
+    ]);
+    for (const c of list) {
+      expect(c.frameRate).toEqual({ ideal: 30, max: 30 });
+      expect(c.facingMode).toEqual({ ideal: 'user' });
+    }
+  });
+
+  it('keeps the exact deviceId on every rung', () => {
+    const list = cameraAttempts({ facing: 'environment', deviceId: 'abc' });
+    expect(list).toHaveLength(3);
+    for (const c of list) {
+      expect(c.deviceId).toEqual({ exact: 'abc' });
+      expect(c.facingMode).toBeUndefined();
+    }
+  });
+
+  it('mirrors x only when asked', () => {
+    expect(mirrorX(0.2, true)).toBeCloseTo(0.8);
+    expect(mirrorX(0.2, false)).toBe(0.2);
   });
 
   it('cycles devices', () => {

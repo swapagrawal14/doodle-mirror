@@ -12,6 +12,8 @@ import { RigSolver } from './rig/solver';
 import { mouthShape, eyeStatesFromBlendshapes } from './rig/face';
 import { ema } from './util/math';
 import { createStage, fitAspect } from './render/stage';
+import { outputSize } from './render/lens-math';
+import { ResGovernor } from './render/res-governor';
 import { LensRenderer } from './render/lens';
 import { Costumes } from './render/costumes';
 import { AccessoryTracker } from './lens/accessories';
@@ -137,9 +139,32 @@ async function boot(): Promise<void> {
   /** The lens draws while it exists, its context is alive and the camera has produced a frame. */
   const lensActive = (): boolean => mode === 'lens' && lens !== null && !lens.lost;
   const fitLens = (): void => {
-    const { w, h } = fitAspect(lensOut.width / lensOut.height, window.innerWidth, window.innerHeight);
+    const aspect = video.videoWidth > 0 && video.videoHeight > 0 ? video.videoWidth / video.videoHeight : lensOut.width / lensOut.height;
+    const { w, h } = fitAspect(aspect, window.innerWidth, window.innerHeight);
     lensOut.style.width = `${w}px`;
     lensOut.style.height = `${h}px`;
+  };
+  /** Keeps the lens canvas at css size * min(dpr, 2) * resolution scale. Numeric keys only, so a steady frame allocates nothing. */
+  const resGovernor = new ResGovernor();
+  let sizeKeyW = 0;
+  let sizeKeyH = 0;
+  let sizeKeyDpr = 0;
+  let sizeKeyScale = 0;
+  const applyLensSize = (l: LensRenderer): void => {
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (!(vw > 0) || !(vh > 0)) return;
+    const css = fitAspect(vw / vh, window.innerWidth, window.innerHeight);
+    const dpr = window.devicePixelRatio || 1;
+    const scale = resGovernor.scale;
+    if (css.w === sizeKeyW && css.h === sizeKeyH && dpr === sizeKeyDpr && scale === sizeKeyScale) return;
+    sizeKeyW = css.w;
+    sizeKeyH = css.h;
+    sizeKeyDpr = dpr;
+    sizeKeyScale = scale;
+    const size = outputSize(vw, vh, css.w, css.h, dpr, scale);
+    l.pxScale = size.pxScale;
+    l.setOutputSize(size.w, size.h);
   };
   window.addEventListener('resize', fitLens);
 
@@ -724,6 +749,7 @@ async function boot(): Promise<void> {
     if (video.readyState < 2 || video.videoWidth === 0) return false;
     if (video.currentTime !== lastVideoTime) {
       lastVideoTime = video.currentTime;
+      applyLensSize(l);
       l.passScale = segmenter && segmenter.interval === 2 ? CONFIG.LENS_SCALE_LOW : CONFIG.LENS_SCALE;
       l.prepare(video);
     }
@@ -827,6 +853,7 @@ async function boot(): Promise<void> {
       // A gap longer than 250 ms is a hidden tab or a stall, not a load figure.
       renderMs = lastRafMs > 0 && now - lastRafMs < 250 ? now - lastRafMs : 0;
       lastRafMs = now;
+      resGovernor.update(renderMs);
       if (lowPowerOn) {
         lowPowerControls?.setActive(lowPower.update(renderMs));
         if (segmenter) segmenter.forceHalf = lowPower.active;

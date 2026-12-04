@@ -1,7 +1,7 @@
 import { CONFIG } from '../config';
 import { landmarksToClip, meshUvs, paintTriangles, FACE_VERTEX_COUNT } from '../lens/face-mesh';
 import type { Landmark } from '../tracking/types';
-import { coverUv, defaultLensParams, featherHalfWidth, lensSize, passSize, type LensParams } from './lens-math';
+import { coverUv, defaultLensParams, featherHalfWidth, passSize, type LensParams } from './lens-math';
 
 /**
  * Which layer `render` draws.
@@ -45,6 +45,7 @@ uniform float u_mirror; // 1 = selfie mirror (front camera), 0 = as the camera s
 in vec2 v_uv;
 out vec4 o;
 
+// Mirrors videoSampleU(u, mirror) in lens-math.ts. The background image is never flipped (backgroundSampleU).
 vec3 cam(vec2 uv) { return texture(u_video, vec2(u_mirror > 0.5 ? 1.0 - uv.x : uv.x, uv.y)).rgb; }
 
 void main() {
@@ -210,7 +211,7 @@ interface Program {
 /**
  * Doodle Lens renderer (WebGL2). Camera frame -> Kuwahara smoothing and XDoG ink at `LENS_SCALE` -> quantise,
  * saturate, ink and grain at full lens size, composited over haunted.png through the segmentation mask.
- * The canvas never exceeds `LENS_MAX_HEIGHT` (720p). Throws if WebGL2 is missing.
+ * The canvas size is set by `setOutputSize` (the caller uses `outputSize`). Throws if WebGL2 is missing.
  */
 export class LensRenderer {
   readonly canvas: HTMLCanvasElement;
@@ -243,6 +244,10 @@ export class LensRenderer {
   private restoreFailed = false;
   private disposed = false;
   private prepared = false;
+  /** Backing pixels per css pixel of the canvas, set by the caller with setOutputSize (ink widths scale with it). */
+  pxScale = 1;
+  /** True once setOutputSize ran. */
+  private sizeSet = false;
   private paintGl: PaintGl | null = null;
   /** The `mirror` value the paint UV buffer was built for. */
   private paintUvMirror = true;
@@ -300,16 +305,27 @@ export class LensRenderer {
     this.hasMask = true;
   }
 
+  /**
+   * Sets the canvas backing size (see outputSize in lens-math.ts). `prepare` never resizes the canvas itself. Until this is
+   * called, `prepare` uses the video size.
+   */
+  setOutputSize(w: number, h: number): void {
+    const cw = Math.max(2, Math.round(w));
+    const ch = Math.max(2, Math.round(h));
+    this.sizeSet = true;
+    if (this.canvas.width !== cw || this.canvas.height !== ch) {
+      this.canvas.width = cw;
+      this.canvas.height = ch;
+    }
+  }
+
   /** Runs the smoothing and ink passes for the current camera frame. Call once per frame before `render`. */
   prepare(video: HTMLVideoElement): void {
     if (this.contextLost || this.disposed) return;
     if (video.readyState < 2 || video.videoWidth === 0) return;
     const gl = this.gl;
-    const size = lensSize(video.videoWidth, video.videoHeight, CONFIG.LENS_MAX_HEIGHT);
-    if (this.canvas.width !== size.w || this.canvas.height !== size.h) {
-      this.canvas.width = size.w;
-      this.canvas.height = size.h;
-    }
+    if (!this.sizeSet) this.setOutputSize(video.videoWidth - (video.videoWidth % 2), video.videoHeight - (video.videoHeight % 2));
+    const size = { w: this.canvas.width, h: this.canvas.height };
     const ps = passSize(size.w, size.h, this.passScale);
     if (!this.smooth || this.smooth.w !== ps.w || this.smooth.h !== ps.h) {
       this.freeTargets();
