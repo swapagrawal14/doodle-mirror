@@ -29,3 +29,4 @@ inclusion: always
 - Keep pure logic (classification, smoothing, viseme mapping, manifest parsing) in modules with no DOM access so it is unit-testable.
 - Assets are read only through `assets/manifest.json`; never hard-code pose file names or pixel coordinates in TS.
 - Browsers: latest Chrome, Edge, Firefox, Safari. Mobile Chrome/Safari should work in portrait.
+- **Kiro hooks:** `.kiro/hooks/` runs lint and tests after each task, tests on saving `src/**/*.ts`, `npm run check:lens` on saving lens art or `lens.json`, and `npm run readme:features` on saving a spec's `requirements.md`. Every new spec needs a `requirements.md` whose first heading and first sentence read well, because the README feature list is generated from them. Keep `.kiro/` out of `.gitignore`.

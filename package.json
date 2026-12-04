@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "test": "vitest run",
-    "fetch-models": "node scripts/fetch-models.mjs"
+    "fetch-models": "node scripts/fetch-models.mjs",
+    "check:lens": "node scripts/check-lens.mjs",
+    "readme:features": "node scripts/gen-readme-features.mjs"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.3.0"

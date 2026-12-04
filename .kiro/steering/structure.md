@@ -6,7 +6,7 @@ inclusion: always
 
 ```
 doodle-mirror/
-├─ .kiro/                  steering, specs and hooks (committed; this is how the app was built)
+├─ .kiro/                  steering, specs, hooks and KIRO_USAGE.md (committed; this is how the app was built)
 ├─ assets/                 hand-drawn art, read via manifest.json (Vite serves it as static)
 │  ├─ manifest.json        poses, head anchors, skins, face patch rects
 │  ├─ skins/<skin>/poses/<pose>.png        full-body poses, transparent, one shared canvas size
@@ -37,7 +37,7 @@ doodle-mirror/
 │  ├─ ui/                  polish-controls.ts (Flip camera, Low power toggle and badge), controls.ts (outfits, Puppet toggle), air-controls.ts (Air Doodle toggle and pickers), costume-controls.ts (More costumes toggle), fx-controls.ts (Spooky fx toggle), booth-controls.ts (Photo booth toggle, shutter, save, share), voice-controls.ts (Monster voice, headphones, Sound fx), runway-controls.ts (Runway toggle, title card), onboarding.ts (first-run dialog), paint-controls.ts (face paint toggle, picker, opacity), lens-sliders.ts, debug.ts, styles.css
 │  └─ util/                motion.ts (reduced-motion policy), easing.ts, math.ts, oneEuro.ts, flags.ts (?flag= URL params plus persisted toggles)
 ├─ tests/                  Vitest specs mirroring src/
-├─ scripts/                fetch-models.mjs, gen-icons.mjs (PWA icons into public/icons), gen-paint.mjs (face paint PNGs), gen-costumes.mjs (extra costume PNGs and lens.json entries), lib/doodle-svg.mjs (shared art helpers), gen-face-mesh.mjs (canonical UV data)
+├─ scripts/                fetch-models.mjs, gen-icons.mjs (PWA icons into public/icons), gen-paint.mjs (face paint PNGs), gen-costumes.mjs (extra costume PNGs and lens.json entries), lib/doodle-svg.mjs (shared art helpers), gen-face-mesh.mjs (canonical UV data), check-lens.mjs (lens.json vs PNGs), gen-readme-features.mjs (README feature list from specs), lib/lens-check.mjs and lib/readme-features.mjs (their pure logic, tested in tests/scripts/)
 ├─ index.html, vite.config.ts, tsconfig.json, eslint.config.js, vercel.json
 ```
 

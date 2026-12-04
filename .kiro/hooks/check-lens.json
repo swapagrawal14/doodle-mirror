@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Check lens anchors against assets",
+      "description": "When assets/lens/lens.json or a lens PNG is saved, run scripts/check-lens.mjs: every item file exists, PNG size matches, anchors are inside the image, skins reference defined items, paint files exist.",
+      "trigger": "PostFileSave",
+      "matcher": "^assets/lens/.*(lens\\.json|\\.png)$",
+      "action": {
+        "type": "command",
+        "command": "npm run -s check:lens"
+      },
+      "timeout": 60,
+      "enabled": true
+    }
+  ]
+}

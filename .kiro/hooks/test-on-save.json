@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Run tests when src changes",
+      "description": "When a TypeScript file under src/ is saved, run the Vitest suite (skipped until package.json exists).",
+      "trigger": "PostFileSave",
+      "matcher": "^src/.*\\.ts$",
+      "action": {
+        "type": "command",
+        "command": "test -f package.json && npm test"
+      },
+      "timeout": 300,
+      "enabled": true
+    }
+  ]
+}
