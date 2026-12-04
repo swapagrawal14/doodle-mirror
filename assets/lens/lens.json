@@ -1,0 +1,94 @@
+{
+ "version": 1,
+ "notes": "Costume accessories for Doodle Lens mode. Coordinates are in each image's own pixels. Skin mapping: default = clip_tulip; vampire = fangs + vampire_collar + clip_bat; ghost = ghost_hood + clip_ghost.",
+ "items": {
+  "fangs": {
+   "file": "lens/fangs.png",
+   "size": [
+    512,
+    251
+   ],
+   "anchor": [
+    256.0,
+    0.0
+   ],
+   "note": "top-centre sits on the upper lip centre; width = 1.15 x mouth width; rotate with the face roll"
+  },
+  "vampire_collar": {
+   "file": "lens/vampire_collar.png",
+   "size": [
+    512,
+    267
+   ],
+   "anchor": [
+    256.0,
+    32.0
+   ],
+   "note": "anchor (top of the pink V) sits just under the chin at the neck; width = 2.4 x shoulder width when shoulders are tracked, else 3.2 x face width; drawn over the body, under the face"
+  },
+  "ghost_hood": {
+   "file": "lens/ghost_hood.png",
+   "size": [
+    512,
+    362
+   ],
+   "faceOval": {
+    "cx": 255.4,
+    "cy": 144.1,
+    "w": 153,
+    "h": 192
+   },
+   "note": "fit faceOval to the face oval landmarks (scale so oval width = 1.15 x face width), rotate with roll"
+  },
+  "clip_tulip": {
+   "file": "lens/clip_tulip.png",
+   "size": [
+    332,
+    423
+   ],
+   "anchor": [
+    166.0,
+    211.5
+   ],
+   "note": "sits on the hair above the left temple (screen left), width = 0.35 x face width, rotates with roll"
+  },
+  "clip_bat": {
+   "file": "lens/clip_bat.png",
+   "size": [
+    495,
+    383
+   ],
+   "anchor": [
+    247.5,
+    191.5
+   ],
+   "note": "sits on the hair above the left temple (screen left), width = 0.35 x face width, rotates with roll"
+  },
+  "clip_ghost": {
+   "file": "lens/clip_ghost.png",
+   "size": [
+    300,
+    310
+   ],
+   "anchor": [
+    150.0,
+    155.0
+   ],
+   "note": "sits on the hair above the left temple (screen left), width = 0.35 x face width, rotates with roll"
+  }
+ },
+ "skins": {
+  "default": [
+   "clip_tulip"
+  ],
+  "vampire": [
+   "vampire_collar",
+   "fangs",
+   "clip_bat"
+  ],
+  "ghost": [
+   "ghost_hood",
+   "clip_ghost"
+  ]
+ }
+}
