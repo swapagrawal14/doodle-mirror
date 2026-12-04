@@ -20,11 +20,12 @@ doodle-mirror/
 │  ├─ tracking/            tracker.ts (MediaPipe setup + loop), features.ts (landmarks → features)
 │  ├─ pose/                classifier.ts (features → scores), hysteresis.ts (stable pose state)
 │  ├─ face/                eyes.ts (EAR → open/half/closed), visemes.ts (blendshapes/audio → mouth)
-│  ├─ render/              stage.ts, character.ts (pose + transitions + face), background.ts
+│  ├─ rig/                 solver.ts (landmarks → bone angles, lean, bob), mesh.ts (arm skinning), face.ts (mouth/eye mapping), manifest.ts (rig.json)
+│  ├─ render/              stage.ts, rig.ts (default live rig renderer), character.ts (legacy pose mode), background.ts
 │  ├─ audio/               mic.ts, haunt.ts
 │  ├─ record/              recorder.ts
 │  ├─ ui/                  controls.ts, styles.css
-│  └─ util/                easing.ts, math.ts
+│  └─ util/                easing.ts, math.ts, oneEuro.ts
 ├─ tests/                  Vitest specs mirroring src/
 ├─ scripts/fetch-models.mjs
 ├─ index.html, vite.config.ts, tsconfig.json, eslint.config.js, vercel.json
