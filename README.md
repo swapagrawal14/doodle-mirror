@@ -8,6 +8,55 @@ Stand in front of your webcam. In **Doodle Lens** (the default) your own camera 
 
 > Live demo: [https://swapagrawal14.github.io/doodle-mirror/](https://swapagrawal14.github.io/doodle-mirror/)
 
+## Features and controls
+<!-- features:start -->
+- **Air Doodle** (`.kiro/specs/air-doodle/`): Draw in the air with your index finger on top of the Doodle Lens output, Snapchat-lens style.
+- **Extra costumes** (`.kiro/specs/costumes/`): Five more Doodle Lens costumes: witch, pumpkin, skeleton, mummy, devil.
+- **Doodle Mirror** (`.kiro/specs/doodle-mirror/`): Doodle Mirror is a client-side web app in which Swapnil Agrawal's hand-drawn doodle character mirrors the person in front of the webcam.
+- **Face paint** (`.kiro/specs/face-paint/`): Paint a texture onto the tracked face in Doodle Lens mode, under the costume accessories and over the doodle shader.
+- **Judge friendly modes** (`.kiro/specs/judge-modes/`): Runway mode. A 30 second auto show cycles every costume (default, vampire, ghost, witch, pumpkin, skeleton, mummy, devil) in equal slots.
+- **Kiro showcase** (`.kiro/specs/kiro-showcase/`): Show how the app was built with Kiro: hooks, checks, a generated README feature list and an honest usage log.
+- **Monster voice and sound fx** (`.kiro/specs/monster-voice/`): Voices. Recordings can use Off, Vampire (pitch down, slight reverb), Ghost (pitch up, echo) or Monster (deep, distortion).
+- **Photo booth** (`.kiro/specs/photo-booth/`): A framed photo of the Doodle Lens output.
+- **Polish and robustness** (`.kiro/specs/polish/`): PWA. The app has a web manifest (name, theme colours, 192, 512 and maskable icons) and a service worker so it opens offline after one visit.
+- **Expression and gesture triggers** (`.kiro/specs/triggers/`): Spooky effects in Doodle Lens fired by the face and hands.
+<!-- features:end -->
+
+All features after the base lens are **off by default**. Turn them on with their button or the URL param. A `?flag=0` forces it off, `?flag=1` forces it on, and the button state is remembered in localStorage.
+
+| Flag or key | What it does |
+|---|---|
+| `?air=1` | Air doodle: pinch to draw in the air, fist for 1 s clears |
+| `?paint=1` or `?paint=<id>` | Face paint (skeleton, vampire, ghost, pumpkin, sugar-skull, witch, devil) |
+| `?costumes=1` | More costumes: witch, pumpkin, skeleton, mummy, devil |
+| `?fx=1` | Spooky fx: blink bats, breath puff, brow bounce, smile sparkles, wave to switch costume |
+| `?booth=1` | Photo booth: shutter, burst x4, save, share |
+| `?voice=vampire`, `ghost`, `monster` (`?voice=off`) | Monster voice in recordings |
+| `?sfx=1` | Synthesised sound fx (poof, bats, sparkle) |
+| `?runway=1` | 30 second auto runway show of every costume |
+| `?src=<url>` | Run a same-origin video file instead of the camera |
+| `?onboarding=0` | Skip the first-run cards |
+| `?lowpower=1` | Low power mode: cut-out and face paint update every 2nd frame |
+| keys `1` `2` `3` | Switch costume (default, vampire, ghost) |
+| `P` | Toggle Puppet mode |
+| `R` | Record (30 s max) |
+| `C` | Camera picture-in-picture |
+| `D` | Debug panel |
+| `B` | Photo booth shutter (booth on) |
+| any key or tap | Stops the runway show |
+
+### Not tested on a device yet
+Everything below was built and unit tested in a sandbox without a camera, microphone or phone. The unit tests cover the pure logic only.
+
+- Frame rate: 24+ fps on a mid-range Android phone at 720p is not measured for Air doodle, Face paint, More costumes, Spooky fx or the Photo booth. This is why they are off by default.
+- Alignment of face paint and the new costume art on a real face, and mirrored orientation.
+- Pinch and fist thresholds, and expression thresholds (blink, mouth open, brows, smile, wave) on real tracking data.
+- All audio: the three voices, no feedback with headphones on, processed voice and sfx in the clip, mic release, Safari AudioContext.
+- Photo booth countdown on a phone and the Share sheet on iOS Safari and Android Chrome.
+- Runway timing, a real video file through the pipeline, onboarding keyboard use, Safari video autoplay.
+- PWA offline reload, install prompt and maskable icon, camera flip, camera deny and retry, tab hidden, forced WebGL context loss, the low power badge, reduced motion in OS settings.
+- That the Kiro hooks in `.kiro/hooks/` fire on save inside Kiro.
+
 ## Doodle Lens (default)
 A Snapchat-lens style mode: your live camera is the animation, so every gesture and expression is 1:1.
 
@@ -25,6 +74,14 @@ A Snapchat-lens style mode: your live camera is the animation, so every gesture 
 - **Frame rate governor:** segmentation runs every frame until the smoothed rate drops under 24 fps, then every 2nd frame (the last mask is reused) and the shader passes drop from 0.75 to 0.5 of the lens size. They return above 45 fps, measured on the render loop (not the camera), after a 90 frame dwell, so they cannot flip-flop. See `LENS_*` in `src/config.ts`.
 - **Debug sliders:** press `D` for the debug panel. The Doodle lens group has live sliders for smoothing, levels, saturation, ink strength, ink threshold, grain and edge feather.
 - **Models:** face, hand and pose landmarkers plus the selfie segmenter, all fetched by `npm run fetch-models` and served from this site.
+- **Air doodle** (off by default): the **Air doodle** button, or `?air=1` in the URL (`?air=0` forces it off), lets you draw in the air in lens mode. Pinch your thumb and index finger to put the pen down (the index fingertip draws), open your hand to lift it. Strokes use the same dark ink as the lens lines with a slight wobble, in 5 spooky colours (pumpkin, slime, witch, blood, ghost) and an ink or glow brush. Hold a fist for 1 second to clear. Strokes fade 8 seconds after you lift the pen unless **Keep** is on. They are drawn on the lens output, so recorded clips include them. It reuses the hand landmarker and adds no model. It stays off by default until it is measured at 24+ fps on a mid-range Android phone. See `.kiro/specs/air-doodle/` and `AIR_*` in `src/config.ts`.
+- **Spooky fx** (off by default): the **Spooky fx** button, or `?fx=1` (`?fx=0` forces off), turns face and hand moves into doodle effects in lens mode. Blink both eyes: bats flap out from behind your head. Open your mouth wide (`jawOpen` above 0.5): a ghostly breath puff. Raise your eyebrows: your hat or hood bounces. Smile: candy-corn sparkles. Wave a hand side to side: the next costume (not while pinching, so it cannot clash with the Air doodle pen). At most 40 sprites are alive, and the fps governor lowers that to 16 when it drops to every 2nd segmentation frame. The sprites load the first time it is switched on, there is no new model, and the effects appear in recorded clips. Off by default until it is measured at 24+ fps on a mid-range Android phone. Sprites come from `node scripts/gen-fx.mjs`. See `.kiro/specs/triggers/` and `FX_*` in `src/config.ts`.
+- **Photo booth** (off by default): the **Photo booth** button, or `?booth=1` (`?booth=0` forces off), adds a **Shutter** (key B), **Burst x4**, **Save photo** and **Share**. A 3, 2, 1 countdown (a DOM overlay, so not in the picture) captures the lens output, with Air doodle strokes and fx, into a spooky frame captioned `Doodle Mirror · Kiroween 2026` plus the costume name. Burst stacks 4 shots into one strip. Save downloads a PNG. Share shows only where `navigator.canShare({ files })` accepts the file. Lens mode only, no new model or asset. See `.kiro/specs/photo-booth/` and `BOOTH_*` in `src/config.ts`.
+- **Judge modes** (all off by default): **Runway** (button or `?runway=1`) runs a 30 second auto show of every costume with a fog poof and a title card each; any key or tap stops it. **Use a video file** (start screen button, or `?src=path/to/clip.mp4`, same origin or relative to the app base only) runs a local video through the full pipeline instead of the camera, mirrored exactly like the camera. First run shows 3 onboarding cards (allow camera, pick a costume, pinch to doodle); `?onboarding=0` skips them. See `.kiro/specs/judge-modes/` and `RUNWAY_*` in `src/config.ts`.
+- **Polish and robustness**: installable PWA (manifest, icons from `scripts/gen-icons.mjs`, service worker in production builds: page network-first, models, wasm and art cache-first and cached on first fetch, so it works offline after one visit). **Low power** (toggle or `?lowpower=1`, off by default): under 20 fps it updates the cut-out and face paint every 2nd frame and shows a badge, until above 26 fps; it extends the existing fps governor (24/45 fps) and does not replace it. Friendly camera errors with Try again and Use a video file, pause while the tab is hidden, full lens rebuild after a WebGL context loss, and a Flip camera button (back camera is not mirrored). Buttons are labelled, focus is visible, and `prefers-reduced-motion` turns off particles, hat bounce, moon pulse and the runway card fade, and makes the poof a short fade. See `.kiro/specs/polish/`. Not tested on a device yet: see the last task there.
+- **Monster voice** (off by default): the **Monster voice** button, or `?voice=vampire|ghost|monster` (`?voice=off` forces off), changes your voice in recordings: Vampire (pitch down, slight reverb), Ghost (pitch up, echo), Monster (deep, distortion). The recorder muxes the changed audio with the lens video. **I am wearing headphones** lets you hear the changed voice live; it is never on by default and needs that explicit confirmation because speakers would feed back into the mic. **Sound fx** (`?sfx=1`) adds synthesised poof (costume switch), bats (blink) and sparkle (smile), heard live and included in recordings. No audio files, no AudioWorklet. The audio graph has not been tried on a real device yet. See `.kiro/specs/monster-voice/` and `VOICE_*` in `src/config.ts`.
+- **More costumes** (off by default): the **More costumes** button, or `?costumes=1` (`?costumes=0` forces it off), adds Witch (hat, broom clip, green paint), Pumpkin (stem, pumpkin paint), Skeleton (bone collar, skeleton paint), Mummy (wrap that follows the face oval, forehead bandage) and Devil (horns, tail clip on the right, red paint) to the outfit bar, which scrolls sideways. Picking one selects its paint in the Face paint picker; the paint shows only while **Face paint** is on. These costumes are Doodle Lens only: in Puppet mode they show the default puppet skin. Art comes from `node scripts/gen-costumes.mjs`. It stays off by default until measured at 24+ fps on a mid-range Android phone. See `.kiro/specs/costumes/`.
+- **Face paint** (off by default): the **Face paint** button, or `?paint=1` (or `?paint=<id>`, for example `?paint=ghost`; `?paint=0` forces it off), paints your face in lens mode. Pick skeleton, vampire, ghost, pumpkin, sugar skull, witch green or devil red and set the opacity with the slider. The texture is mapped onto the 468 point face mesh with MediaPipe's canonical UVs, drawn over the doodle and under the costume pieces. Eyes and the mouth opening are cut out, so blinks and speech stay real. It adds no model and loads its PNG on first use. It stays off by default until it is measured at 24+ fps on a mid-range Android phone. The textures come from `node scripts/gen-paint.mjs`, the mesh data from `node scripts/gen-face-mesh.mjs`. See `.kiro/specs/face-paint/` and `PAINT_*` in `src/config.ts`.
 - If WebGL2 or the lens art is unavailable, the app starts in Puppet mode. Set `LENS_MODE: false` in `src/config.ts` to start there on purpose.
 
 ## Puppet mode: rig
@@ -71,7 +128,9 @@ npm run dev            # Vite dev server, usually http://localhost:5173
 | `npm run build` | `fetch-models`, a strict type check, then `vite build` into `dist/` |
 | `npm run preview` | Serves the built `dist/` |
 | `npm run lint` | ESLint (typescript-eslint, flat config) |
-| `npm test` | Vitest unit tests (manifest, classifier, hysteresis, eyes, visemes, transitions, recorder helpers, rig solver, lens math, accessory placement, lens.json) |
+| `npm test` | Vitest unit tests (manifest, classifier, hysteresis, eyes, visemes, transitions, recorder helpers, rig solver, lens math, accessory placement, lens.json, and more per feature) |
+| `npm run check:lens` | Checks `assets/lens/lens.json` against the PNG files (sizes, anchors, skins, paints) |
+| `npm run readme:features` | Rewrites the feature list in this README from `.kiro/specs/*/requirements.md` (`-- --check` only verifies) |
 
 Controls: keys `1` `2` `3` switch costume, `P` toggles Puppet mode, `R` records (30 s max, WebM or MP4 with mic audio; the lens canvas size in lens mode, 1080x1920 in puppet mode), `C` shows the camera picture-in-picture, `D` shows the debug overlay (landmarks, pose scores, EAR, viseme).
 
@@ -91,7 +150,8 @@ The art was prepared before the build (AI-assisted drawings of Swapnil's own doo
 ## Built with Kiro
 - **Spec-driven:** `.kiro/specs/doodle-mirror/` (requirements, design, tasks) was the plan. Kiro implemented its 8 tasks in order, one commit per task, ticking the box in `tasks.md` as each finished. The items under "Cut for the deadline" (haunt voice, mic mouth fallback, smear transition) were left out on purpose.
 - **Steering:** `product.md`, `tech.md`, `structure.md` and `animation.md` set the rules the code follows: one complete pose drawing at a time (no limb rotation, no puppet joints), art read only through `assets/manifest.json`, everything on device, every tunable number in `src/config.ts`.
-- **Hooks:** `.kiro/hooks/lint-and-test.json` runs lint and tests after each task; `.kiro/hooks/validate-manifest.json` re-checks the asset manifest when it changes. The manifest validator in `src/assets/manifest.ts` is covered by tests.
+- **Hooks:** `lint-and-test.json` runs lint and tests after each task; `validate-manifest.json` re-checks the asset manifest when it changes; `test-on-save.json` runs the tests when a file in `src/` is saved; `check-lens.json` runs `npm run check:lens` (`scripts/check-lens.mjs`) when `lens.json` or a lens PNG is saved; `readme-features.json` runs `npm run readme:features` (`scripts/gen-readme-features.mjs`) to rewrite the feature list above when a spec's `requirements.md` is saved.
+- **Usage log:** `.kiro/KIRO_USAGE.md` lists per feature the spec, steering, hooks, commit and what is untested on device, and says where the repository cannot show what a human tuned.
 - **Fixtures instead of guessing:** the pose classifier is tested with synthetic landmark fixtures in `tests/fixtures/poses/`, one per pose, and each must score its own pose highest.
 
 ## License

@@ -207,6 +207,13 @@ export const CONFIG = {
   CLIP_RISE_FACES: 0.5,
   /** Hair clip shifts this many face widths toward the face centre from the temple. */
   CLIP_INSET_FACES: 0.05,
+  /** Hats (witch hat, pumpkin stem, devil horns): default width as a multiple of the face width (items may set widthPerFace). */
+  HAT_WIDTH_PER_FACE: 1.2,
+  /** Hats sit this many face widths above the forehead top landmark, along the face's up axis. */
+  HAT_RISE_FACES: 0.02,
+  /** Forehead bandage: default width in face widths, and how far below the forehead top its centre sits. */
+  FOREHEAD_WIDTH_PER_FACE: 1.0,
+  FOREHEAD_DROP_FACES: 0.12,
   /** One Euro filter for accessory placement (x, y, width in lens px; rotation in radians). */
   ACCESSORY_MIN_CUTOFF: 1.2,
   ACCESSORY_BETA: 0.01,
@@ -217,6 +224,171 @@ export const CONFIG = {
   ACCESSORY_OUTLINE: 0.012,
   /** Pass scale used while the frame governor has dropped segmentation to every 2nd frame (the loop is slow). */
   LENS_SCALE_LOW: 0.5,
+
+  // Air Doodle (src/air). The feature is off by default: enable with ?air=1 or the Air doodle button.
+  /** Pen goes down when thumb tip to index tip distance / hand size falls below this. */
+  AIR_PINCH_ON: 0.28,
+  /** Pen goes up when the same ratio rises above this (higher than AIR_PINCH_ON: hysteresis). */
+  AIR_PINCH_OFF: 0.42,
+  /** A finger counts as curled when its tip is closer to the wrist than its middle joint times this. */
+  AIR_FIST_CURL: 1.0,
+  /** Fingers that must be curled (of 4) for a fist. */
+  AIR_FIST_MIN_FINGERS: 4,
+  /** A fist must be held this long to clear every stroke. */
+  AIR_FIST_HOLD_MS: 1000,
+  /** Strokes fade out starting this long after the pen lifts (unless keep is on). */
+  AIR_FADE_AFTER_MS: 8000,
+  /** Fade-out duration once a stroke starts to fade. */
+  AIR_FADE_MS: 1000,
+  /** One Euro min cutoff and beta for the pen position (normalised coordinates, per second). */
+  AIR_SMOOTH_MIN_CUTOFF: 1.5,
+  AIR_SMOOTH_BETA: 8,
+  /** New points closer than this to the last one (fraction of the frame height) are dropped. */
+  AIR_MIN_POINT_DIST: 0.004,
+  /** Hard cap on points per stroke and on strokes kept, so memory stays bounded. */
+  AIR_MAX_POINTS: 600,
+  AIR_MAX_STROKES: 40,
+  /** Ink line width as a fraction of the frame height, and the glow brush width multiplier. */
+  AIR_LINE_WIDTH: 0.012,
+  AIR_GLOW_WIDTH_MULT: 1.8,
+  /** Wobble amplitude (fraction of frame height) and wavelength (fraction of frame height along the stroke). */
+  AIR_WOBBLE_AMP: 0.0025,
+  AIR_WOBBLE_WAVELENGTH: 0.05,
+  /** Dark ink colour used for the outline, same as the XDoG lines in the lens shader. */
+  AIR_INK_COLOR: '#120f17',
+  /** Spooky stroke colours: name and hex. */
+  AIR_COLORS: [
+    { id: 'pumpkin', hex: '#ff8a1f' },
+    { id: 'slime', hex: '#7dff3a' },
+    { id: 'witch', hex: '#b04bff' },
+    { id: 'blood', hex: '#ff2d4a' },
+    { id: 'ghost', hex: '#e8f7ff' },
+  ],
+
+  // Face paint (src/lens/face-mesh.ts, paint.ts). Off by default: enable with ?paint=1 (or ?paint=<id>) or the Face paint button.
+  /** Starting paint opacity, 0 to 1. The slider changes it live. */
+  PAINT_OPACITY: 0.85,
+  /** Opacity slider step. */
+  PAINT_OPACITY_STEP: 0.05,
+
+  // Expression and gesture triggers (src/triggers/). Off by default: ?fx=1 or the Spooky fx button.
+  /** Both eyeBlink blendshapes above this count as closed. */
+  FX_BLINK_CLOSE: 0.55,
+  /** Both below this count as open again (lower than FX_BLINK_CLOSE: hysteresis). */
+  FX_BLINK_OPEN: 0.3,
+  /** A blink fires on reopening if the eyes were closed for at least this long (ms). */
+  FX_BLINK_MIN_MS: 60,
+  /** Closed longer than this (ms) is a held shut eye, not a blink, and does not fire. */
+  FX_BLINK_MAX_MS: 700,
+  /** Minimum time between blink bursts (ms). */
+  FX_BLINK_COOLDOWN_MS: 1500,
+  /** jawOpen above this releases a ghostly breath puff. */
+  FX_JAW_ON: 0.5,
+  /** The mouth must close below this before another puff can fire. */
+  FX_JAW_OFF: 0.3,
+  FX_JAW_COOLDOWN_MS: 1500,
+  /** Eyebrow raise (mean of browInnerUp and the outer brow average) above this bounces the hat or hood. */
+  FX_BROW_ON: 0.6,
+  FX_BROW_OFF: 0.35,
+  FX_BROW_COOLDOWN_MS: 800,
+  /** Smile (mean of mouthSmileLeft and mouthSmileRight) above this throws candy-corn sparkles. */
+  FX_SMILE_ON: 0.6,
+  FX_SMILE_OFF: 0.4,
+  FX_SMILE_COOLDOWN_MS: 2000,
+  /** Wave: the hand x history window (ms), the minimum swing between direction reversals (fraction of frame width), and the reversals needed. */
+  FX_WAVE_WINDOW_MS: 1200,
+  FX_WAVE_AMPLITUDE: 0.06,
+  FX_WAVE_REVERSALS: 3,
+  /** After a wave switches costume, the next one is ignored for this long (ms). */
+  FX_WAVE_COOLDOWN_MS: 2000,
+  /** Waving is ignored while thumb and index are closer than this pinch ratio (the Air Doodle pen is down or about to be). */
+  FX_WAVE_PINCH_BLOCK: 0.42,
+  /** Particle pool size: the most that are ever alive. */
+  FX_MAX_PARTICLES: 40,
+  /** Cap while the fps governor has dropped to every 2nd segmentation frame. Fewer particles are spawned and drawn. */
+  FX_MAX_PARTICLES_LOW: 16,
+  /** Bats per blink, puff size per jaw open, sparkles per smile (before the cap trims them). */
+  FX_BAT_COUNT: 4,
+  FX_PUFF_COUNT: 4,
+  FX_SPARKLE_COUNT: 8,
+  /** Particle life (ms) per kind: bat, puff, candy corn, spark. */
+  FX_LIFE_MS: [1600, 1400, 1300, 800],
+  /** Particle drawn size as a multiple of the face width: bat, puff, candy corn, spark. */
+  FX_SIZE_FACES: [0.4, 0.5, 0.18, 0.14],
+  /** Bat wing flap period (ms per frame of the two frame flap). */
+  FX_BAT_FLAP_MS: 110,
+  /** Hat and hood bounce spring: stiffness (1/s^2), damping (1/s), kick velocity (face widths/s), clamp (face widths). */
+  FX_BOUNCE_STIFFNESS: 260,
+  FX_BOUNCE_DAMPING: 12,
+  FX_BOUNCE_KICK: 3.2,
+  FX_BOUNCE_MAX: 0.35,
+
+  // Photo booth (src/booth). Off by default: ?booth=1 or the Photo booth button.
+  /** Countdown seconds before the first shot. */
+  BOOTH_COUNTDOWN_S: 3,
+  /** Countdown seconds before each later shot of a burst. */
+  BOOTH_BURST_COUNTDOWN_S: 1,
+  /** Shots in a burst strip. */
+  BOOTH_BURST_SHOTS: 4,
+  /** Frame border thickness as a fraction of the photo width. */
+  BOOTH_BORDER_FRACTION: 0.045,
+  /** Caption band height as a fraction of the photo width (single frame). */
+  BOOTH_CAPTION_FRACTION: 0.2,
+  /** Burst strip: width of each photo in px, gap between photos as a fraction of that width, and the caption band height as a fraction of it. */
+  BOOTH_STRIP_PHOTO_WIDTH: 480,
+  BOOTH_STRIP_GAP_FRACTION: 0.04,
+  BOOTH_STRIP_CAPTION_FRACTION: 0.4,
+  /** Caption printed on every photo. The separator is a middle dot, not a dash. */
+  BOOTH_CAPTION: 'Doodle Mirror \u00b7 Kiroween 2026',
+
+  // Extra costumes (lens/costumes.ts, assets/lens/lens.json). Off by default: ?costumes=1 or the More costumes button.
+  // The five pieces are lens only; the puppet shows the default skin for them.
+
+  // Monster voice and sound fx (src/audio). Off by default: ?voice=vampire|ghost|monster, ?sfx=1 or the buttons.
+  /**
+   * Voice presets. pitchSemitones: negative is deeper. reverb: impulse length (s), decay exponent, wet gain.
+   * echo: delay (s), feedback (below 1), wet gain. distortion: waveshaper drive (0 clean) and output trim.
+   */
+  VOICE_PRESETS: {
+    vampire: { pitchSemitones: -3, reverb: { seconds: 0.9, decay: 3, wet: 0.22 }, echo: null, distortion: null },
+    ghost: { pitchSemitones: 4, reverb: null, echo: { delayS: 0.28, feedback: 0.42, wet: 0.4 }, distortion: null },
+    monster: { pitchSemitones: -7, reverb: null, echo: null, distortion: { drive: 14, trim: 0.5 } },
+  },
+  /** Pitch shifter delay window (s). Longer is smoother for deep voices but adds latency and slight stutter. */
+  VOICE_WINDOW_S: 0.1,
+  /** Samples in the generated ramp, crossfade and distortion curve tables. */
+  VOICE_TABLE_SIZE: 2048,
+  /** Master gain of the sound effects. */
+  SFX_GAIN: 0.35,
+
+  // Judge friendly modes (.kiro/specs/judge-modes)
+  /** Runway mode: total length of the auto show in seconds. Every costume gets an equal slot. */
+  RUNWAY_TOTAL_S: 30,
+  /** Runway: seconds the title card stays up at the start of each costume slot (capped to the slot). */
+  RUNWAY_CARD_S: 2.4,
+  /** Runway: title card fade in and fade out time in seconds. */
+  RUNWAY_CARD_FADE_S: 0.4,
+  /** Video file source: longest ?src= value accepted, in characters. */
+  SRC_MAX_LENGTH: 512,
+  // Polish: low-power mode, camera switch, offline cache (spec: .kiro/specs/polish)
+  /**
+   * Low-power mode (off unless ?lowpower=1 or its toggle). It extends the segmentation governor: the governor works at
+   * LENS_MIN_FPS (24) and LENS_RECOVER_FPS (45) for segmentation and the shader pass scale; low power enters under
+   * LOWPOWER_ENTER_FPS and adds paint on every 2nd frame, a forced 2nd frame segmentation and a badge.
+   */
+  LOWPOWER_ENTER_FPS: 20,
+  /** Low power ends only above this frame rate (hysteresis, so 20 to 26 fps keeps the current state). */
+  LOWPOWER_EXIT_FPS: 26,
+  /** Smoothing of the low power frame time average (0..1, higher reacts faster). */
+  LOWPOWER_EMA: 0.1,
+  /** Minimum frames between low power changes. */
+  LOWPOWER_DWELL_FRAMES: 90,
+  /** Service worker cache name prefix. The build appends a content version, so old caches are deleted on activate. */
+  SW_CACHE_PREFIX: 'doodle-mirror-',
+  /** Fade duration of the skin swap poof when prefers-reduced-motion is set, ms (the normal fog burst is POOF_MS). */
+  POOF_REDUCED_MS: 250,
+  /** Peak opacity of the reduced-motion poof fade. */
+  POOF_REDUCED_ALPHA: 0.5,
 } as const;
 
 export type Config = typeof CONFIG;

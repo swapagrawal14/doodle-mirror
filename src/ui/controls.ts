@@ -1,7 +1,8 @@
 import { SKIN_IDS, type Manifest, type SkinId } from '../assets/manifest';
+import type { CostumeId } from '../lens/costumes';
 
 export interface ControlHandlers {
-  onSkin(id: SkinId): void;
+  onSkin(id: CostumeId): void;
   onRecordToggle(): void;
   onPipToggle(): void;
   onDebugToggle(): void;
@@ -12,7 +13,9 @@ export interface ControlBar {
   element: HTMLElement;
   show(): void;
   /** Marks the active skin chip. */
-  setSkin(id: SkinId): void;
+  setSkin(id: CostumeId): void;
+  /** Adds lens only costume chips after the puppet skins, hidden until `setVisible(true)`. They scroll with the rest of the outfit bar. */
+  addCostumes(items: ReadonlyArray<{ id: CostumeId; label: string }>): { setVisible(on: boolean): void };
   setPip(on: boolean): void;
   /** Puppet button pressed state (true = puppet rig mode). Hidden when `available` is false. */
   setPuppet(on: boolean, available?: boolean): void;
@@ -81,7 +84,8 @@ export function createControlBar(parent: HTMLElement, manifest: Manifest, h: Con
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', 'Costume');
   const skins = skinsInOrder(manifest);
-  const chips = new Map<SkinId, HTMLButtonElement>();
+  group.classList.add('costumes');
+  const chips = new Map<CostumeId, HTMLButtonElement>();
   skins.forEach((id, i) => {
     const label = manifest.skins[id].label;
     const b = button('chip', label, `Costume: ${label}`, () => h.onSkin(id));
@@ -136,6 +140,23 @@ export function createControlBar(parent: HTMLElement, manifest: Manifest, h: Con
     },
     setSkin(id) {
       for (const [chipId, b] of chips) b.setAttribute('aria-pressed', String(chipId === id));
+    },
+    addCostumes(items) {
+      const added: HTMLButtonElement[] = [];
+      for (const { id, label } of items) {
+        const b = button('chip', label, `Costume: ${label}`, () => h.onSkin(id));
+        b.title = `${label} (Doodle Lens only)`;
+        b.setAttribute('aria-pressed', 'false');
+        b.hidden = true;
+        group.appendChild(b);
+        chips.set(id, b);
+        added.push(b);
+      }
+      return {
+        setVisible(on) {
+          for (const b of added) b.hidden = !on;
+        },
+      };
     },
     setPip(on) {
       pip.setAttribute('aria-pressed', String(on));

@@ -15,27 +15,58 @@ import { createStage, fitAspect } from './render/stage';
 import { LensRenderer } from './render/lens';
 import { Costumes } from './render/costumes';
 import { AccessoryTracker } from './lens/accessories';
-import { itemsForSkin } from './lens/costumes';
+import { EXTRA_COSTUMES, costumePaint, extraItemIds, isExtraCostume, itemsForSkin, puppetSkinFor, type CostumeId } from './lens/costumes';
+import { createCostumeToggle } from './ui/costume-controls';
 import { Segmenter } from './tracking/segmenter';
 import { addLensSliders } from './ui/lens-sliders';
 import { FeatureExtractor } from './tracking/features';
 import { CONFIG } from './config';
 import { Tracker } from './tracking/tracker';
 import type { TrackingResult } from './tracking/types';
-import { CameraFailure, onVideoFrames, startCamera } from './ui/camera';
+import { CameraFailure, listCameraIds, onVideoFrames, startCamera, startVideoFile } from './ui/camera';
 import { createControlBar } from './ui/controls';
 import { createDebugOverlay } from './ui/debug';
+import { createAirControls } from './ui/air-controls';
+import { createFxToggle } from './ui/fx-controls';
+import { FxSprites } from './render/fx';
+import { Triggers } from './triggers/triggers';
+import { ParticlePool, particleCap } from './triggers/particles';
+import { emitBats, emitPuff, emitSparkles } from './triggers/emitters';
+import { BounceSpring, bounceShift, bounces } from './triggers/bounce';
+import { nextCostume } from './triggers/wave';
+import { createPaintControls } from './ui/paint-controls';
+import { DEFAULT_PAINT, clampOpacity, paintFile, parsePaintParam, type PaintId } from './lens/paint';
+import { AirPen } from './air/pen';
+import { drawAirDoodle } from './render/air-doodle';
+import { flagFromSearch, persistFlag, resolveFlag } from './util/flags';
+import { runwayFrame, runwayOrder } from './runway/timeline';
+import { createRunwayToggle, createTitleCard } from './ui/runway-controls';
+import { resolveSrcParam } from './video/source';
+import { markOnboardingDone, shouldShowOnboarding } from './onboarding/state';
+import { createOnboarding } from './ui/onboarding';
+import { createBoothControls } from './ui/booth-controls';
+import { IDLE, cancel as boothCancel, countdownValue, isBusy, shotTaken, startSession, tick as boothTick, type BoothMode, type BoothOptions, type BoothState } from './booth/session';
+import { frameLayout, stripLayout } from './booth/layout';
+import { boothFilename } from './booth/filename';
+import { isShareAbort, shareMethod } from './booth/share';
+import { canvasToPng, composeBooth } from './render/booth-frame';
+import { VoiceEngine } from './audio/voice-engine';
+import { voiceFromSearch } from './audio/presets';
+import { createVoiceControls } from './ui/voice-controls';
 import { Recorder, pickRecordSource, type AppMode } from './record/recorder';
 import { computeLayout } from './render/layout';
 import { createStartScreen } from './ui/start-screen';
+import { LowPower } from './tracking/low-power';
+import { cardOpacity, motionPolicy } from './util/motion';
+import { cameraMessage, canRetry } from './camera/errors';
+import { canSwitchCamera, shouldMirror, toggleFacing, type Facing } from './camera/facing';
+import { createCameraSwitch, createLowPowerControls } from './ui/polish-controls';
+import { registerServiceWorker } from './pwa/register';
 
 const MANIFEST_URL = `${import.meta.env.BASE_URL}assets/manifest.json`;
 
-const DENIED_MESSAGE =
-  'The camera is blocked. Click the camera icon in your address bar, choose Allow, then press Start mirror again.';
-const UNAVAILABLE_MESSAGE = 'No camera found. Plug one in and try again, or enjoy the doodle idling here.';
-
 async function boot(): Promise<void> {
+  registerServiceWorker();
   const app = document.getElementById('app');
   if (!app) throw new Error('#app is missing');
 
@@ -99,6 +130,10 @@ async function boot(): Promise<void> {
   const personLayer = document.createElement('canvas');
   const personCtx = personLayer.getContext('2d');
   if (!personCtx) throw new Error('Canvas 2D is not available in this browser');
+  /** Low power: the last face paint frame, redrawn on the frames where the paint is skipped. */
+  const paintCache = document.createElement('canvas');
+  const paintCacheCtx = paintCache.getContext('2d');
+  let paintCacheValid = false;
   /** The lens draws while it exists, its context is alive and the camera has produced a frame. */
   const lensActive = (): boolean => mode === 'lens' && lens !== null && !lens.lost;
   const fitLens = (): void => {
@@ -112,7 +147,9 @@ async function boot(): Promise<void> {
   const rigActive = (): boolean => rig !== null && !rig.lost;
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let policy = motionPolicy(motionQuery.matches);
   const applyMotion = (): void => {
+    policy = motionPolicy(motionQuery.matches);
     background.reduced = motionQuery.matches;
     character.motionScale = motionQuery.matches ? CONFIG.REDUCED_MOTION_FACTOR : 1;
     if (rig) rig.motionScale = character.motionScale;
@@ -123,7 +160,7 @@ async function boot(): Promise<void> {
   // Skin swap: keep the old skin until the new one is decoded; on failure fall back to default.
   const layout = computeLayout(manifest.canvas);
   /** The costume chosen in the UI. In lens mode it picks the accessory set. */
-  let activeSkin: SkinId = 'default';
+  let activeSkin: CostumeId = 'default';
   /** The skin currently loaded into the puppet rig or legacy character. */
   let puppetSkin: SkinId = 'default';
   let swapToken = 0;
@@ -176,6 +213,8 @@ async function boot(): Promise<void> {
     addLensSliders(debug, lens.params);
     const l = lens;
     l.onContextChange = () => {
+      lastVideoTime = -1; // after a restore the next video frame must run the smoothing and ink passes again
+      paintCacheValid = false;
       if (l.failed) {
         // The rebuild threw: the lens will not come back this session, so make the puppet the real mode.
         mode = 'puppet';
@@ -193,6 +232,288 @@ async function boot(): Promise<void> {
     };
   }
   controls.setPuppet(mode === 'puppet', lens !== null);
+  // Air Doodle: off unless ?air=1 or the stored toggle says so. It draws on the lens canvas only.
+  const airPen = new AirPen();
+  const airStorage = ((): Storage | null => {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  })();
+  let airOn = lens !== null && resolveFlag('air', window.location.search, airStorage, false);
+  if (lens) {
+    createAirControls(
+      controls.element,
+      {
+        onToggle: (on) => {
+          airOn = on;
+          persistFlag('air', on, airStorage);
+          if (!on) airPen.reset();
+        },
+        onColor: (hex) => (airPen.color = hex),
+        onBrush: (brush) => (airPen.brush = brush),
+        onKeep: (keep) => (airPen.keep = keep),
+      },
+      airOn,
+    );
+  }
+  // Face paint: off unless ?paint=1, ?paint=<id> or the stored toggle says so. The texture loads on first use.
+  const paintParam = parsePaintParam(window.location.search);
+  let paintOn = lens !== null && (paintParam !== null || resolveFlag('paint', window.location.search, airStorage, false));
+  let paintId: PaintId = paintParam ?? DEFAULT_PAINT;
+  let paintOpacity: number = CONFIG.PAINT_OPACITY;
+  let paintLoaded: PaintId | null = null;
+  let paintLoading = false;
+  const ensurePaint = (): void => {
+    if (!lens || paintLoading || paintLoaded === paintId) return;
+    const want = paintId;
+    paintLoading = true;
+    const img = new Image();
+    img.src = `${import.meta.env.BASE_URL}assets/${paintFile(want)}`;
+    img
+      .decode()
+      .then(() => {
+        lens?.setPaint(img);
+        paintLoaded = want;
+      })
+      .catch((err: unknown) => console.warn('Face paint failed to load', err))
+      .finally(() => {
+        paintLoading = false;
+        // A pick made while this load ran needs its own load.
+        if (paintOn && paintId !== want) ensurePaint();
+      });
+  };
+  const paintCtl = lens
+    ? createPaintControls(
+      controls.element,
+      {
+        onToggle: (on) => {
+          paintOn = on;
+          persistFlag('paint', on, airStorage);
+          if (on) ensurePaint();
+        },
+        onPaint: (id) => {
+          paintId = id;
+          ensurePaint();
+        },
+        onOpacity: (v) => (paintOpacity = clampOpacity(v, paintOpacity)),
+      },
+      { on: paintOn, paint: paintId, opacity: paintOpacity },
+      )
+    : null;
+  if (lens && paintOn) ensurePaint();
+  // More costumes: off unless ?costumes=1 or the stored toggle says so. Their sprites load when first switched on.
+  let extrasOn = lens !== null && costumes !== null && resolveFlag('costumes', window.location.search, airStorage, false);
+  if (lens && costumes) {
+    const cs = costumes;
+    const extraChips = controls.addCostumes(EXTRA_COSTUMES);
+    const applyExtras = (): void => {
+      extraChips.setVisible(extrasOn);
+      if (extrasOn) cs.loadItems(extraItemIds(cs.manifest)).catch((err: unknown) => console.warn('Extra costumes failed to load', err));
+    };
+    createCostumeToggle(
+      controls.element,
+      (on) => {
+        extrasOn = on;
+        persistFlag('costumes', on, airStorage);
+        applyExtras();
+        if (!on && isExtraCostume(activeSkin)) void selectSkin('default');
+      },
+      extrasOn,
+    );
+    applyExtras();
+  }
+  // Spooky fx: off unless ?fx=1 or the stored toggle says so. The sprites load when first switched on.
+  let fxOn = lens !== null && resolveFlag('fx', window.location.search, airStorage, false);
+  let fxSprites: FxSprites | null = null;
+  let fxLoading = false;
+  const triggers = new Triggers();
+  const pool = new ParticlePool();
+  const bounce = new BounceSpring();
+  const shift = { x: 0, y: 0 };
+  let lastFxMs = 0;
+  const ensureFx = (): void => {
+    if (fxSprites || fxLoading) return;
+    fxLoading = true;
+    FxSprites.load()
+      .then((f) => (fxSprites = f))
+      .catch((err: unknown) => console.warn('Spooky fx sprites failed to load', err))
+      .finally(() => (fxLoading = false));
+  };
+  if (lens) {
+    createFxToggle(
+      controls.element,
+      (on) => {
+        fxOn = on;
+        persistFlag('fx', on, airStorage);
+        if (on) ensureFx();
+        else {
+          triggers.reset();
+          pool.clear();
+          bounce.reset();
+        }
+      },
+      fxOn,
+    );
+    if (fxOn) ensureFx();
+  }
+  // Monster voice and sound fx: off unless ?voice=vampire|ghost|monster, ?sfx=1 or the stored toggles. The AudioContext
+  // is only created inside a click or key handler, so the browser autoplay rules are met.
+  const voiceEngine = new VoiceEngine();
+  const voiceParam = voiceFromSearch(window.location.search);
+  voiceEngine.voice = voiceParam ?? 'off';
+  voiceEngine.panelOn = voiceParam === 'off' ? false : voiceParam !== null || resolveFlag('voice', '', airStorage, false);
+  voiceEngine.sfx = resolveFlag('sfx', window.location.search, airStorage, false);
+  recorder.audioRouter = {
+    wants: () => voiceEngine.wantsRecording(),
+    attach: (mic) => voiceEngine.attachRecording(mic),
+    detach: () => voiceEngine.detachRecording(),
+  };
+  createVoiceControls(
+    controls.element,
+    {
+      onPanel: (on) => {
+        voiceEngine.panelOn = on;
+        persistFlag('voice', on, airStorage);
+        voiceEngine.ensureContext();
+        voiceEngine.update();
+      },
+      onVoice: (v) => {
+        voiceEngine.voice = v;
+        voiceEngine.ensureContext();
+        voiceEngine.update();
+      },
+      onHeadphones: (on) => {
+        voiceEngine.headphones = on;
+        voiceEngine.update();
+      },
+      onSfx: (on) => {
+        voiceEngine.sfx = on;
+        persistFlag('sfx', on, airStorage);
+        if (on) voiceEngine.ensureContext();
+      },
+    },
+    { panelOn: voiceEngine.panelOn, voice: voiceEngine.voice, sfx: voiceEngine.sfx },
+  );
+  // ?sfx=1 on load: make the context on the first gesture so effects can play.
+  if (voiceEngine.sfx) {
+    const unlock = (): void => {
+      voiceEngine.ensureContext();
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+  }
+  // Photo booth: off unless ?booth=1 or the stored toggle says so. Lens mode only. The countdown is a DOM overlay, so it is not in the photo.
+  const boothOpts: BoothOptions = {
+    countdownS: CONFIG.BOOTH_COUNTDOWN_S,
+    burstCountdownS: CONFIG.BOOTH_BURST_COUNTDOWN_S,
+    burstShots: CONFIG.BOOTH_BURST_SHOTS,
+  };
+  let boothOn = lens !== null && resolveFlag('booth', window.location.search, airStorage, false);
+  let boothState: BoothState = IDLE;
+  let boothShots: HTMLCanvasElement[] = [];
+  let boothResult: { file: File; url: string } | null = null;
+  const costumeLabel = (): string =>
+    manifest.skins[activeSkin as SkinId]?.label ?? EXTRA_COSTUMES.find((c) => c.id === activeSkin)?.label ?? 'Doodle';
+  const booth = lens
+    ? createBoothControls(
+        controls.element,
+        app,
+        {
+          onToggle: (on) => {
+            boothOn = on;
+            persistFlag('booth', on, airStorage);
+            if (!on) endBooth();
+          },
+          onShutter: (mode) => startBooth(mode),
+          onCancel: () => {
+            endBooth();
+            controls.notify('Photo cancelled.');
+          },
+          onSave: () => {
+            if (!boothResult) return;
+            const a = document.createElement('a');
+            a.href = boothResult.url;
+            a.download = boothResult.file.name;
+            a.click();
+          },
+          onShare: () => {
+            const r = boothResult;
+            if (!r) return;
+            navigator
+              .share({ files: [r.file], title: CONFIG.BOOTH_CAPTION })
+              .catch((err: unknown) => {
+                if (!isShareAbort(err)) controls.notify('Sharing failed. Use Save photo instead.');
+              });
+          },
+        },
+        boothOn,
+      )
+    : null;
+  function endBooth(): void {
+    boothState = boothCancel();
+    boothShots = [];
+    booth?.setCountdown(0);
+    booth?.setBusy(false);
+  }
+  function startBooth(mode: BoothMode): void {
+    if (!lensActive() || !tracking || isBusy(boothState)) return;
+    if (recorder.recording) {
+      controls.notify('Stop recording before taking a photo.');
+      return;
+    }
+    if (boothResult) URL.revokeObjectURL(boothResult.url);
+    boothResult = null;
+    booth?.hideResult();
+    boothShots = [];
+    boothState = startSession(mode, performance.now(), boothOpts);
+    booth?.setBusy(true);
+    controls.notify('');
+  }
+  /** Runs after drawLens in the same task, so lensOut holds the finished frame (strokes and fx included). */
+  const stepBooth = (now: number): void => {
+    if (!isBusy(boothState)) return;
+    boothState = boothTick(boothState, now);
+    booth?.setCountdown(countdownValue(boothState, now));
+    if (boothState.phase !== 'capture') return;
+    const snap = document.createElement('canvas');
+    snap.width = lensOut.width;
+    snap.height = lensOut.height;
+    snap.getContext('2d')?.drawImage(lensOut, 0, 0);
+    boothShots.push(snap);
+    const mode = boothState.mode;
+    const step = shotTaken(boothState, now, boothOpts);
+    boothState = step.state;
+    if (!step.finished) return;
+    const shots = boothShots;
+    const name = costumeLabel();
+    endBooth();
+    const layout =
+      mode === 'burst'
+        ? stripLayout(snap.width, snap.height, shots.length, {
+            photoWidth: CONFIG.BOOTH_STRIP_PHOTO_WIDTH,
+            borderFraction: CONFIG.BOOTH_BORDER_FRACTION,
+            gapFraction: CONFIG.BOOTH_STRIP_GAP_FRACTION,
+            captionFraction: CONFIG.BOOTH_STRIP_CAPTION_FRACTION,
+          })
+        : frameLayout(snap.width, snap.height, { borderFraction: CONFIG.BOOTH_BORDER_FRACTION, captionFraction: CONFIG.BOOTH_CAPTION_FRACTION });
+    canvasToPng(composeBooth(layout, shots, CONFIG.BOOTH_CAPTION, name))
+      .then((blob) => {
+        const file = new File([blob], boothFilename(mode === 'burst' ? 'strip' : 'photo', name, new Date()), { type: 'image/png' });
+        boothResult = { file, url: URL.createObjectURL(file) };
+        booth?.showResult({ canShare: shareMethod(navigator, file) === 'share', filename: file.name });
+        controls.notify('Photo ready.');
+      })
+      .catch((err: unknown) => {
+        console.warn(err);
+        controls.notify('Could not make the photo.');
+      });
+  };
+  /** Costumes the wave cycles through: the three core ones, plus the extras while they are on. */
+  const waveOrder = (): CostumeId[] => ['default', 'vampire', 'ghost', ...(extrasOn ? EXTRA_COSTUMES.map((c) => c.id) : [])];
   const setMode = (next: AppMode): void => {
     if (next === mode || !lens) return;
     if (recorder.recording) {
@@ -204,7 +525,13 @@ async function boot(): Promise<void> {
     if (mode === 'puppet') {
       debug.setTarget(stage.canvas);
       // Bring the puppet to the costume chosen while in lens mode.
-      if (puppetSkin !== activeSkin) void selectPuppetSkin(activeSkin).then(() => (activeSkin = puppetSkin, controls.setSkin(activeSkin)));
+      const want = puppetSkinFor(activeSkin);
+      if (puppetSkin !== want) {
+        void selectPuppetSkin(want).then(() => {
+          if (!isExtraCostume(activeSkin)) activeSkin = puppetSkin;
+          controls.setSkin(activeSkin);
+        });
+      }
     } else {
       applyAccessories();
     }
@@ -214,20 +541,32 @@ async function boot(): Promise<void> {
     controls.setRecordAvailable(false);
     controls.notify('This browser cannot record clips. Try Chrome, Edge or Firefox.');
   }
-  const selectSkin = async (id: SkinId): Promise<void> => {
+  const selectSkin = async (id: CostumeId): Promise<void> => {
     if (lensActive()) {
       if (id === activeSkin) return;
       activeSkin = id;
       applyAccessories();
       controls.setSkin(id);
+      // A costume with a paint selects it. The Face paint toggle still decides whether it shows.
+      const cp = costumes ? costumePaint(costumes.manifest, id) : null;
+      if (cp) {
+        paintId = cp;
+        paintCtl?.setPaint(cp);
+        if (paintOn) ensurePaint();
+      }
       // Fog poof over the middle of the lens frame, scaled from the 1080x1920 stage it was drawn for.
       const k = lensPoofScale();
       background.poof(lensOut.width / 2 / k, (lensOut.height * 0.5) / k, performance.now());
+      voiceEngine.play('poof');
       return;
     }
-    await selectPuppetSkin(id);
-    activeSkin = puppetSkin;
+    // Lens only costumes have no puppet art: the puppet shows the default skin for them.
+    const previous = activeSkin;
+    const swaps = puppetSkinFor(id) !== puppetSkin;
+    await selectPuppetSkin(puppetSkinFor(id));
+    activeSkin = isExtraCostume(id) ? id : puppetSkin;
     controls.setSkin(activeSkin);
+    if (!swaps && id !== previous) background.poof(layout.centreX, layout.floorLineY - (manifest.canvas.floorY * layout.scale) / 2, performance.now());
   };
   const lensPoofScale = (): number => Math.max(0.2, (lensOut.height / CONFIG.STAGE_H) * 1.6);
   const selectPuppetSkin = async (id: SkinId): Promise<void> => {
@@ -340,6 +679,7 @@ async function boot(): Promise<void> {
   let shownLens: boolean | null = null;
   let lastVideoTime = -1;
   let lastDrawnTrack = -1;
+  let lastFxTrack = -1;
   let trackVersion = 0;
   const showCanvas = (lensOn: boolean): void => {
     if (shownLens === lensOn) return;
@@ -347,6 +687,36 @@ async function boot(): Promise<void> {
     stage.canvas.style.display = lensOn ? 'none' : 'block';
     lensOut.style.display = lensOn ? 'block' : 'none';
     debug.setTarget(lensOn ? lensOut : stage.canvas);
+  };
+
+  /** Runs the trigger detectors on the newest tracking result, spawns and ages particles. Allocation free. */
+  const stepFx = (now: number): void => {
+    const dt = lastFxMs > 0 ? now - lastFxMs : 0;
+    lastFxMs = now;
+    if (lastFxTrack !== trackVersion) {
+      lastFxTrack = trackVersion;
+      const r = tracking ? latest : null;
+      const face = r && r.hasFace ? r.face : null;
+      const hand = r && r.handCount > 0 ? r.hands[0].landmarks : null;
+      const e = triggers.update(face ? face.blendshapes : null, hand, aspect, now);
+      pool.setCap(particleCap(segmenter ? segmenter.interval : 1));
+      if (accessories.hasFace) {
+        const m = accessories.faceMetrics;
+        if (e.blink && policy.particles) {
+          emitBats(pool, m, Math.random);
+          voiceEngine.play('bats');
+        }
+        if (e.breath && policy.particles) emitPuff(pool, m, Math.random);
+        if (e.smile && policy.particles) {
+          emitSparkles(pool, m, Math.random);
+          voiceEngine.play('sparkle');
+        }
+        if (e.brows && policy.shake) bounce.kick();
+      }
+      if (e.wave && lensActive()) void selectSkin(nextCostume(waveOrder(), activeSkin));
+    }
+    pool.update(dt);
+    bounce.step(dt);
   };
 
   /** Lens frame: background, doodled person, collar, the face again, then the other accessories, all on `lensOut`. */
@@ -377,8 +747,14 @@ async function boot(): Promise<void> {
         now,
       );
     }
+    const fxReady = fxOn ? fxSprites : null;
+    const fxLive = fxReady !== null;
+    const fx = policy.particles ? fxReady : null; // reduced motion: no particles, the wave trigger still runs
+    if (fxLive) stepFx(now);
     l.render('background');
     lensCtx.drawImage(l.canvas, 0, 0);
+    // Bats fly out from behind the head: over the background, under the person.
+    if (fx) fx.draw(lensCtx, pool, true);
     l.render('person');
     lensCtx.drawImage(l.canvas, 0, 0);
     // The collar sits over the body but under the face: draw it, then put the face oval of the person back on top.
@@ -400,11 +776,49 @@ async function boot(): Promise<void> {
       lensCtx.drawImage(personLayer, 0, 0);
       lensCtx.restore();
     }
-    for (const s of accessories.states) if (s.kind !== 'collar') c.draw(lensCtx, s);
+    // Face paint: over the doodle (and the collar's face redraw), under the other accessories.
+    if (paintOn && paintLoaded !== null && tracking && latest?.hasFace) {
+      const low = lowPowerOn && lowPower.active;
+      if (low && !lowPower.paintNow()) {
+        // Low power: this frame reuses the paint of the previous one.
+        if (paintCacheValid) lensCtx.drawImage(paintCache, 0, 0);
+      } else if (l.renderPaint(latest.face.landmarks, paintOpacity)) {
+        lensCtx.drawImage(l.canvas, 0, 0);
+        if (low && paintCacheCtx) {
+          if (paintCache.width !== w || paintCache.height !== h) {
+            paintCache.width = w;
+            paintCache.height = h;
+          }
+          paintCacheCtx.clearRect(0, 0, w, h);
+          paintCacheCtx.drawImage(l.canvas, 0, 0);
+          paintCacheValid = true;
+        }
+      } else paintCacheValid = false;
+    } else paintCacheValid = false;
+    const bouncing = fxLive && policy.shake && bounce.active;
+    if (bouncing) bounceShift(bounce.offset, accessories.faceMetrics.faceWidth, accessories.faceMetrics.roll, shift);
+    for (const s of accessories.states) {
+      if (s.kind === 'collar') continue;
+      if (bouncing && bounces(s.kind)) {
+        // Offset for this draw only: the smoothed placement is left alone.
+        s.place.x += shift.x;
+        s.place.y += shift.y;
+        c.draw(lensCtx, s);
+        s.place.x -= shift.x;
+        s.place.y -= shift.y;
+      } else c.draw(lensCtx, s);
+    }
+    if (fx) fx.draw(lensCtx, pool, false);
     const k = lensPoofScale();
     lensCtx.setTransform(k, 0, 0, k, 0, 0);
     background.drawPoof(lensCtx, now);
     lensCtx.setTransform(1, 0, 0, 1, 0, 0);
+    if (airOn) {
+      const r = tracking ? latest : null;
+      const hand = r && r.handCount > 0 ? r.hands[0].landmarks : null;
+      airPen.update(hand, w / h, now);
+      drawAirDoodle(lensCtx, airPen, w, h, now);
+    }
     return true;
   };
 
@@ -413,12 +827,18 @@ async function boot(): Promise<void> {
       // A gap longer than 250 ms is a hidden tab or a stall, not a load figure.
       renderMs = lastRafMs > 0 && now - lastRafMs < 250 ? now - lastRafMs : 0;
       lastRafMs = now;
+      if (lowPowerOn) {
+        lowPowerControls?.setActive(lowPower.update(renderMs));
+        if (segmenter) segmenter.forceHalf = lowPower.active;
+      }
+      if (boothOn) stepBooth(now);
       showCanvas(true);
-      requestAnimationFrame(render);
+      schedule();
       return;
     }
     lastRafMs = 0;
     renderMs = 0;
+    if (isBusy(boothState)) endBooth();
     showCanvas(false);
     if (!rigActive() && !tracking) character.setFace(eyes.update(null, now), 'M', false);
     const { ctx } = stage;
@@ -426,26 +846,204 @@ async function boot(): Promise<void> {
     if (rig && rigActive()) driveRig(rig, now);
     else character.draw(ctx, now);
     background.drawPoof(ctx, now);
-    requestAnimationFrame(render);
+    schedule();
   };
-  requestAnimationFrame(render);
+  // One pending frame at a time, and none while the tab is hidden (the visibilitychange handler resumes it).
+  let rafPending = false;
+  function schedule(): void {
+    if (rafPending || document.hidden) return;
+    rafPending = true;
+    requestAnimationFrame((t) => {
+      rafPending = false;
+      render(t);
+    });
+  }
+  schedule();
+
+  // Runway mode: a 30 second auto show over every costume. Off unless ?runway=1 or the Runway button. Lens mode only.
+  const runwayIds = runwayOrder();
+  const titleCard = createTitleCard(app);
+  let runwayStart = -1;
+  let runwayLast = -1;
+  let runwayRestore: CostumeId = 'default';
+  let runwayToken = 0;
+  const onRunwayInput = (e: Event): void => {
+    // The Runway button handles its own press.
+    if (e.target instanceof Element && e.target.closest('.runway-toggle')) return;
+    stopRunway(true);
+  };
+  function stopRunway(restore: boolean): void {
+    runwayToken++;
+    const wasOn = runwayStart >= 0;
+    runwayStart = -1;
+    runwayLast = -1;
+    window.removeEventListener('keydown', onRunwayInput);
+    window.removeEventListener('pointerdown', onRunwayInput);
+    titleCard.hide();
+    runwayToggle?.setOn(false);
+    if (wasOn && restore && lensActive()) void selectSkin(runwayRestore);
+  }
+  const runwayTick = (now: number): void => {
+    if (runwayStart < 0) return;
+    if (!lensActive()) {
+      stopRunway(false);
+      return;
+    }
+    const f = runwayFrame((now - runwayStart) / 1000, runwayIds);
+    if (f.done) {
+      stopRunway(true);
+      return;
+    }
+    if (f.index !== runwayLast) {
+      runwayLast = f.index;
+      const id = f.id as CostumeId;
+      if (id === activeSkin) {
+        // Already wearing it (the first look): still do the poof.
+        background.poof(lensOut.width / 2 / lensPoofScale(), (lensOut.height * 0.5) / lensPoofScale(), now);
+        voiceEngine.play('poof');
+      } else void selectSkin(id);
+    }
+    titleCard.update(f, cardOpacity(f.cardOpacity, policy));
+    requestAnimationFrame(runwayTick);
+  };
+  const startRunway = (): void => {
+    if (!lens || !costumes || !lensActive() || !tracking) {
+      controls.notify('Runway needs Doodle Lens running. Start the mirror first.');
+      runwayToggle?.setOn(false);
+      return;
+    }
+    const token = ++runwayToken;
+    runwayRestore = activeSkin;
+    const cs = costumes;
+    // The show visits the extra costumes even when the More costumes toggle is off, so load their sprites first.
+    cs.loadItems(extraItemIds(cs.manifest))
+      .catch((err: unknown) => console.warn('Extra costumes failed to load', err))
+      .then(() => {
+        if (token !== runwayToken) return;
+        runwayStart = performance.now();
+        window.addEventListener('keydown', onRunwayInput);
+        window.addEventListener('pointerdown', onRunwayInput);
+        requestAnimationFrame(runwayTick);
+      });
+  };
+  const runwayToggle = lens ? createRunwayToggle(controls.element, (on) => (on ? startRunway() : stopRunway(true))) : null;
+
+  // Low power: off unless ?lowpower=1 or the stored toggle says so. It extends the segmentation governor (see the spec).
+  let lowPowerOn = lens !== null && resolveFlag('lowpower', window.location.search, airStorage, false);
+  const lowPower = new LowPower(
+    CONFIG.LOWPOWER_ENTER_FPS,
+    CONFIG.LOWPOWER_EXIT_FPS,
+    CONFIG.LOWPOWER_EMA,
+    CONFIG.LOWPOWER_DWELL_FRAMES,
+  );
+  const lowPowerControls = lens
+    ? createLowPowerControls(
+      controls.element,
+      app,
+      (on) => {
+        lowPowerOn = on;
+        persistFlag('lowpower', on, airStorage);
+        if (!on) {
+          lowPower.resetTiming();
+          if (segmenter) segmenter.forceHalf = false;
+        }
+      },
+      lowPowerOn,
+    )
+    : null;
+
+  // Camera facing: the selfie mirror applies to the front camera and video files only.
+  let facing: Facing = 'user';
+  let cameraDeviceId: string | null = null;
+  let activeTracker: Tracker | null = null;
+  let switching = false;
+  const applyMirror = (): void => {
+    const m = shouldMirror(facing, videoUrl ? 'file' : 'camera');
+    if (lens) lens.mirror = m;
+    if (activeTracker) activeTracker.mirror = m;
+    lastVideoTime = -1;
+  };
+  const cameraSwitch = createCameraSwitch(controls.element, () => void switchCamera());
+  async function switchCamera(): Promise<void> {
+    if (switching || videoUrl) return;
+    switching = true;
+    cameraSwitch.setBusy(true);
+    const previous = facing;
+    try {
+      const info = await startCamera(video, { facing: toggleFacing(facing) }, cameraDeviceId);
+      facing = info.facing;
+      cameraDeviceId = info.deviceId;
+    } catch (err) {
+      console.warn('Camera switch failed', err);
+      controls.notify('Could not switch the camera.');
+      try {
+        const info = await startCamera(video, { facing: previous });
+        facing = info.facing;
+        cameraDeviceId = info.deviceId;
+      } catch (again) {
+        console.warn('Could not restore the previous camera', again);
+        controls.notify('Camera lost. Reload the page to start it again.');
+      }
+    }
+    cameraSwitch.setFacing(facing);
+    lens?.setMask(null, 0, 0); // the old mask belongs to the other camera
+    lowPower.resetTiming();
+    applyMirror();
+    switching = false;
+    cameraSwitch.setBusy(false);
+  }
+
+  // A hidden tab pauses the loops and the tracking work, and resumes cleanly when it is shown again.
+  let hiddenTab = document.hidden;
+  document.addEventListener('visibilitychange', () => {
+    hiddenTab = document.hidden;
+    if (hiddenTab) {
+      stopRunway(true);
+      if (isBusy(boothState)) endBooth();
+      if (videoUrl) video.pause();
+      return;
+    }
+    lastRafMs = 0;
+    renderMs = 0;
+    lastFxMs = 0;
+    lowPower.resetTiming();
+    if (videoUrl && tracking) void video.play().catch(() => undefined);
+    schedule();
+  });
+
+  // Video source: ?src= (same origin only) or the "Use a video file" button replaces the camera.
+  const srcParamPresent = new URLSearchParams(window.location.search).has('src');
+  let videoUrl: string | null = resolveSrcParam(window.location.search, window.location.origin, import.meta.env.BASE_URL);
+  if (srcParamPresent && !videoUrl) console.warn('?src= ignored: only same-origin or relative paths are allowed');
 
   const start = createStartScreen(app);
+  // First run: three cards over the start screen, before the camera is requested. ?onboarding=0 skips them.
+  if (shouldShowOnboarding(window.location.search, airStorage)) createOnboarding(app, () => markOnboardingDone(airStorage));
   const extractor = new FeatureExtractor();
   const scores = createScores();
   const hysteresis = new Hysteresis();
 
-  start.onStart(async () => {
+  const begin = async (): Promise<void> => {
     start.showLoading();
     try {
-      const [tracker, seg] = await Promise.all([
+      const [tracker, seg, cam] = await Promise.all([
         Tracker.create(),
         lens ? Segmenter.create().catch((err: unknown) => (console.warn('Segmenter unavailable', err), null)) : Promise.resolve(null),
-        startCamera(video),
-      ]).then(([t, sg]) => [t, sg] as const);
+        videoUrl ? startVideoFile(video, videoUrl).then(() => null) : startCamera(video, { facing }),
+      ]);
       segmenter = seg;
+      activeTracker = tracker;
+      if (cam) {
+        facing = cam.facing;
+        cameraDeviceId = cam.deviceId;
+        cameraSwitch.setFacing(facing);
+        void listCameraIds().then((ids) => cameraSwitch.setVisible(canSwitchCamera(ids.length, false)));
+      }
+      applyMirror();
       if (lens && !seg) controls.notify('Background cut-out unavailable: showing the whole frame.');
       onVideoFrames(video, (now) => {
+        if (hiddenTab) return; // no tracking work while the tab is hidden
+        if (video.readyState < 2) return; // no stream (a failed camera switch), nothing to detect
         const result = tracker.detect(video, now);
         aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
         latest = result;
@@ -483,15 +1081,27 @@ async function boot(): Promise<void> {
       tracking = true;
       controls.show();
       start.hide();
+      if (flagFromSearch(window.location.search, 'runway') === true) startRunway();
     } catch (err) {
       console.error(err);
       if (err instanceof CameraFailure) {
-        start.showMessage(err.kind === 'denied' ? DENIED_MESSAGE : UNAVAILABLE_MESSAGE);
+        start.showMessage(cameraMessage(err.kind, videoUrl !== null), canRetry(err.kind));
+        // A video that would not play must not block the camera on the next try.
+        if (videoUrl) {
+          if (videoUrl.startsWith('blob:')) URL.revokeObjectURL(videoUrl);
+          videoUrl = null;
+        }
       } else {
         start.showMessage('Tracking unavailable. The doodle will keep idling.');
       }
       start.reset();
     }
+  };
+  start.onStart(() => void begin());
+  start.onVideoFile((file) => {
+    if (videoUrl?.startsWith('blob:')) URL.revokeObjectURL(videoUrl);
+    videoUrl = URL.createObjectURL(file);
+    void begin();
   });
 }
 

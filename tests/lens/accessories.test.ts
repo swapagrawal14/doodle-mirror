@@ -255,3 +255,83 @@ describe('accessory tracker', () => {
     expect(t.states[0].alpha).toBe(0);
   });
 });
+
+describe('extra costume placement', () => {
+  it('maps the new ids to their placement rules', () => {
+    expect(kindOf('witch_hat')).toBe('hat');
+    expect(kindOf('pumpkin_stem')).toBe('hat');
+    expect(kindOf('devil_horns')).toBe('hat');
+    expect(kindOf('bone_collar')).toBe('collar');
+    expect(kindOf('mummy_wrap')).toBe('hood');
+    expect(kindOf('mummy_bandage')).toBe('forehead');
+    expect(kindOf('clip_tail')).toBe('clipRight');
+    expect(kindOf('clip_broom')).toBe('clip');
+  });
+
+  it('sits the witch hat on the forehead top, at its own width per face width', () => {
+    const m = metrics(face(500, 250, 200));
+    const p = createPlacement();
+    expect(placeItem(item('witch_hat'), m, null, p)).toBe(true);
+    expect(p.width).toBeCloseTo(item('witch_hat').widthPerFace! * 200, 6);
+    expect(p.x).toBeCloseTo(500, 6);
+    expect(p.y).toBeCloseTo(250 - 0.7 * 200 - CONFIG.HAT_RISE_FACES * 200, 6);
+  });
+
+  it('falls back to the config width when an item has no widthPerFace', () => {
+    const m = metrics(face(500, 250, 200));
+    const p = createPlacement();
+    placeItem({ ...item('witch_hat'), widthPerFace: undefined }, m, null, p);
+    expect(p.width).toBeCloseTo(CONFIG.HAT_WIDTH_PER_FACE * 200, 6);
+  });
+
+  it('moves a hat with the roll about the forehead top', () => {
+    const m = metrics(face(500, 250, 200, 0.4));
+    const p = createPlacement();
+    placeItem(item('devil_horns'), m, null, p);
+    expect(Math.hypot(p.x - m.topX, p.y - m.topY)).toBeCloseTo(CONFIG.HAT_RISE_FACES * 200, 6);
+    expect(p.rotation).toBeCloseTo(0.4, 6);
+  });
+
+  it('puts the bandage below the forehead top, between the hat and the eyes', () => {
+    const m = metrics(face(500, 250, 200));
+    const p = createPlacement();
+    placeItem(item('mummy_bandage'), m, null, p);
+    expect(p.x).toBeCloseTo(500, 6);
+    expect(p.y).toBeCloseTo(250 - 0.7 * 200 + CONFIG.FOREHEAD_DROP_FACES * 200, 6);
+    expect(p.y).toBeLessThan(250 - 0.15 * 200); // above the eye line
+  });
+
+  it('fits the mummy wrap to the face oval like the hood', () => {
+    const m = metrics(face(420, 310, 160, 0.1));
+    const wrap = item('mummy_wrap');
+    const p = createPlacement();
+    placeItem(wrap, m, null, p);
+    expect(p.x).toBeCloseTo(m.ovalX, 9);
+    expect(p.y).toBeCloseTo(m.ovalY, 9);
+    expect((p.width * wrap.faceOval!.w) / wrap.width).toBeCloseTo(CONFIG.HOOD_OVAL_PER_FACE * 160, 6);
+    expect(p.rotation).toBeCloseTo(0.1, 6);
+  });
+
+  it('puts the tail clip on the screen-right side, mirroring the left clip', () => {
+    const m = metrics(face(500, 250, 200));
+    const left = createPlacement();
+    const right = createPlacement();
+    placeItem(item('clip_broom'), m, null, left);
+    placeItem(item('clip_tail'), m, null, right);
+    expect(right.x).toBeGreaterThan(500);
+    expect(right.x - 500).toBeCloseTo(500 - left.x, 6);
+    expect(right.y).toBeCloseTo(left.y, 6);
+  });
+
+  it('tracks the new pieces through AccessoryTracker', () => {
+    const t = new AccessoryTracker();
+    t.setItems(['witch_hat', 'clip_tail', 'bone_collar'].map(item));
+    expect(t.states.map((s) => s.kind)).toEqual(['hat', 'clipRight', 'collar']);
+    t.update(face(), 0, null, W, H, 0);
+    t.update(face(), 0, null, W, H, 400);
+    for (const s of t.states) {
+      expect(s.primed).toBe(true);
+      expect(s.alpha).toBe(1);
+    }
+  });
+});

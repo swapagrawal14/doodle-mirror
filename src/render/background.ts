@@ -1,6 +1,7 @@
 import { CONFIG } from '../config';
 import type { BackgroundEntry } from '../assets/manifest';
-import { createPrng, smoothstep } from '../util/math';
+import { createPrng } from '../util/math';
+import { motionPolicy, poofLook } from '../util/motion';
 
 const TWO_PI = Math.PI * 2;
 const SPRITE = 128;
@@ -133,7 +134,7 @@ export class Background {
     ctx.globalCompositeOperation = 'lighter';
     const moon = this.info.moon;
     if (moon) {
-      const pulse = 0.5 + 0.5 * Math.sin((TWO_PI * t) / 6);
+      const pulse = motionPolicy(this.reduced).pulse ? 0.5 + 0.5 * Math.sin((TWO_PI * t) / 6) : 0.5;
       const r = moon.r * k * (2.2 + 0.15 * pulse);
       ctx.globalAlpha = 0.28 + 0.1 * pulse;
       ctx.drawImage(this.glowSprite, ox + moon.x * k - r, oy + moon.y * k - r, r * 2, r * 2);
@@ -190,12 +191,13 @@ export class Background {
 
   /** Fog burst over the character (drawn after it). No-op when no poof is active. */
   drawPoof(ctx: CanvasRenderingContext2D, nowMs: number): void {
-    const u = (nowMs - this.poofStart) / CONFIG.POOF_MS;
-    if (u < 0 || u >= 1) return;
-    const grow = 1 - Math.pow(1 - u, 3);
-    const fade = 1 - smoothstep(0.35, 1, u);
+    const burst = !this.reduced;
+    const u = (nowMs - this.poofStart) / (burst ? CONFIG.POOF_MS : CONFIG.POOF_REDUCED_MS);
+    const look = poofLook(u, burst, CONFIG.POOF_REDUCED_ALPHA);
+    if (look.alpha <= 0) return;
+    const grow = look.grow;
     ctx.save();
-    ctx.globalAlpha = 0.85 * fade;
+    ctx.globalAlpha = burst ? 0.85 * look.alpha : look.alpha;
     for (const p of this.puffs) {
       const r = p.r * (0.5 + grow);
       const d = p.dist * grow;

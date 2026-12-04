@@ -147,6 +147,21 @@ body {
   gap: 0.4rem;
 }
 
+/* The outfit bar scrolls sideways when the extra costumes make it wider than the screen. */
+.chip-group.costumes {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
+}
+
+.chip-group.costumes > .chip {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+}
+
 .chip {
   min-height: 44px;
   padding: 0.4rem 0.9rem;
@@ -250,4 +265,150 @@ body {
 .debug-controls[hidden],
 .debug-canvas[hidden] {
   display: none;
+}
+
+.air-picker[hidden] {
+  display: none;
+}
+
+.chip.swatch {
+  min-width: 44px;
+  padding: 0;
+  background: var(--swatch);
+}
+
+.paint-picker[hidden] {
+  display: none;
+}
+
+.paint-opacity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+}
+
+/* Photo booth: the countdown is a DOM overlay so it is never part of the captured photo. */
+.booth-group {
+  flex-wrap: wrap;
+}
+
+.booth-countdown {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font-size: min(40vh, 40vw);
+  font-weight: 900;
+  color: var(--yellow);
+  -webkit-text-stroke: 4px var(--ink);
+  text-shadow: 0 0 24px var(--pink);
+  z-index: 5;
+}
+
+.booth-countdown[hidden] {
+  display: none;
+}
+
+/* Judge modes: runway title card and first-run onboarding. */
+.runway-card {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 18%;
+  z-index: 11;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 2px 12px rgba(13, 7, 20, 0.9);
+}
+
+.runway-title {
+  margin: 0;
+  color: var(--yellow);
+  font-size: clamp(1.8rem, 7vw, 3.4rem);
+}
+
+.runway-counter,
+.runway-tagline {
+  margin: 0.2rem 0;
+  color: var(--pink);
+}
+
+.onboarding {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(13, 7, 20, 0.85);
+}
+
+.onboarding-card {
+  max-width: 24rem;
+  padding: 1.25rem;
+  text-align: center;
+  border: 3px solid var(--yellow);
+  border-radius: 16px;
+  background: #1a0f26;
+}
+
+.onboarding-card h2 {
+  margin: 0.25rem 0;
+  color: var(--yellow);
+}
+
+.onboarding-step {
+  margin: 0;
+  opacity: 0.8;
+}
+
+.onboarding-actions {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+/* Low power badge (top left, over the stage) */
+.low-power-badge {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.6rem;
+  margin: 0;
+  padding: 0.15rem 0.6rem;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.low-power-badge[hidden] {
+  display: none;
+}
+
+.chip:focus-visible,
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--yellow);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+  .runway-card {
+    transition: none !important;
+    animation: none !important;
+  }
 }

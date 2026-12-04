@@ -17,3 +17,13 @@ describe('tracking types', () => {
     expect(r.hands[0].landmarks[0].visibility).toBe(1);
   });
 });
+
+describe('copyMirrored with the mirror flag', () => {
+  it('keeps x as is for the back camera', () => {
+    const { pose } = createTrackingResult();
+    copyMirrored([{ x: 0.25, y: 0.5, z: 0 }], pose, false);
+    expect(pose[0].x).toBe(0.25);
+    copyMirrored([{ x: 0.25, y: 0.5, z: 0 }], pose, true);
+    expect(pose[0].x).toBe(0.75);
+  });
+});

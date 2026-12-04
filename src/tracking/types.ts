@@ -52,13 +52,13 @@ interface RawLandmark {
   visibility?: number;
 }
 
-/** Copies raw landmarks into a preallocated array, mirroring x (x = 1 - x). */
-export function copyMirrored(src: readonly RawLandmark[], dst: Landmark[]): void {
+/** Copies raw landmarks into a preallocated array, mirroring x (x = 1 - x) unless `mirror` is false (back camera). */
+export function copyMirrored(src: readonly RawLandmark[], dst: Landmark[], mirror = true): void {
   const n = Math.min(src.length, dst.length);
   for (let i = 0; i < n; i++) {
     const s = src[i];
     const d = dst[i];
-    d.x = 1 - s.x;
+    d.x = mirror ? 1 - s.x : s.x;
     d.y = s.y;
     d.z = s.z;
     d.visibility = s.visibility ?? 1;

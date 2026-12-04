@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Regenerate README feature list",
+      "description": "When a spec's requirements.md is saved, regenerate the feature list between the features markers in README.md.",
+      "trigger": "PostFileSave",
+      "matcher": "^\\.kiro/specs/.*/requirements\\.md$",
+      "action": {
+        "type": "command",
+        "command": "npm run -s readme:features"
+      },
+      "timeout": 60,
+      "enabled": true
+    }
+  ]
+}
