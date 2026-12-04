@@ -1,6 +1,7 @@
 /** Every tunable number lives here. */
 
-export type TransitionMode = 'cut' | 'crossfade' | 'smear';
+/** `smear` was cut from the deadline scope. */
+export type TransitionMode = 'cut' | 'crossfade';
 
 export const CONFIG = {
   /** Target tracking/animation frame rate used to convert frames to ms. */
@@ -68,12 +69,9 @@ export const CONFIG = {
   WARP_START_SCALE: [1.04, 0.96] as readonly [number, number],
   /** Crossfade duration, ms (max 120). */
   CROSSFADE_MS: 120,
-  /** Smear duration, ms (max 80) and per-copy alpha. */
-  SMEAR_MS: 80,
-  SMEAR_ALPHAS: [0.5, 0.3, 0.15] as readonly number[],
-  /** Small bob after a switch, px and ms. */
+  /** Small bob of the whole drawing after the cut, px and ms (ends inside the 250 ms transition budget). */
   BOB_PX: 6,
-  BOB_MS: 300,
+  BOB_MS: 180,
 
   // Secondary motion (whole drawing only)
   /** Breathing: scale y amplitude (fraction) and period (s). */

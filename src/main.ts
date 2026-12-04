@@ -1,7 +1,12 @@
 import './ui/styles.css';
 import { loadManifest } from './assets/manifest';
+import { createScores, scorePoses } from './pose/classifier';
+import { Hysteresis } from './pose/hysteresis';
+import { AssetStore } from './render/asset-store';
+import { Character } from './render/character';
+import { createStage } from './render/stage';
+import { FeatureExtractor } from './tracking/features';
 import { Tracker } from './tracking/tracker';
-import type { TrackingResult } from './tracking/types';
 import { CameraFailure, onVideoFrames, startCamera } from './ui/camera';
 import { createStartScreen } from './ui/start-screen';
 
@@ -11,27 +16,45 @@ const DENIED_MESSAGE =
   'The camera is blocked. Click the camera icon in your address bar, choose Allow, then press Start mirror again.';
 const UNAVAILABLE_MESSAGE = 'No camera found. Plug one in and try again, or enjoy the doodle idling here.';
 
-let latest: TrackingResult | null = null;
-
 async function boot(): Promise<void> {
   const app = document.getElementById('app');
   if (!app) throw new Error('#app is missing');
 
   const manifest = await loadManifest(MANIFEST_URL);
-  const idle = manifest.skins.default.poses.idle.file;
-  const start = createStartScreen(app, `/assets/${idle}`);
+  const assets = new AssetStore(manifest);
+  const skin = await assets.loadSkin('default');
+  const stage = createStage(app);
+  const character = new Character(manifest, skin);
 
+  const render = (now: number): void => {
+    const { ctx } = stage;
+    ctx.fillStyle = '#0d0714';
+    ctx.fillRect(0, 0, stage.width, stage.height);
+    character.draw(ctx, now);
+    requestAnimationFrame(render);
+  };
+  requestAnimationFrame(render);
+
+  const start = createStartScreen(app);
   const video = document.createElement('video');
   video.className = 'camera-feed';
   video.hidden = true;
   app.appendChild(video);
+
+  const extractor = new FeatureExtractor();
+  const scores = createScores();
+  const hysteresis = new Hysteresis();
 
   start.onStart(async () => {
     start.showLoading();
     try {
       const [tracker] = await Promise.all([Tracker.create(), startCamera(video)]);
       onVideoFrames(video, (now) => {
-        latest = tracker.detect(video, now);
+        const result = tracker.detect(video, now);
+        const aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
+        const features = extractor.compute(result, aspect);
+        const { pose, changed } = hysteresis.update(features.valid ? scorePoses(features, scores) : null);
+        if (changed) character.setPose(pose, performance.now());
       });
       start.hide();
     } catch (err) {
@@ -49,7 +72,3 @@ async function boot(): Promise<void> {
 boot().catch((err: unknown) => {
   console.error(err);
 });
-
-export function getLatestTracking(): TrackingResult | null {
-  return latest;
-}

@@ -23,7 +23,7 @@ Scope cuts for the deadline are listed at the bottom; do not build them unless e
   - Hysteresis: switch margin + confirm frames, minimum hold, lost person → idle after 0.5 s; tests: jitter never flips, steady candidate switches, response within 400 ms at 30 fps
   - _Requirements: 3.1–3.10, 4.1–4.4_
 
-- [ ] 4. Stage, character renderer and transitions
+- [x] 4. Stage, character renderer and transitions
   - `render/stage.ts`: 1080x1920 canvas, CSS fit, DPR aware; `AssetStore` decodes a skin to `ImageBitmap`s via the manifest
   - Draw the current pose on one shared floor line and scale; breath/sway on the whole drawing only (no puppet limbs)
   - Transition `cut` default (anticipation squash → cut → eased warp); `crossfade` kept as a config option only
