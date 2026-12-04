@@ -15,7 +15,7 @@ Source: Swapnil's Rigpop Motion rules, https://github.com/swapagrawal14/rigpop-m
 ## Choosing the pose
 - Landmarks → normalised features (divide by shoulder width, origin at the shoulder midpoint, mirror x for selfie view).
 - Classifier returns a score 0..1 for every pose. Pick the best.
-- **Hysteresis:** only switch when the candidate beats the current pose's score by `SWITCH_MARGIN` (default 0.15) for `CONFIRM_FRAMES` consecutive frames (default 6 at 30 fps ≈ 0.2 s).
+- **Hysteresis:** only switch when the candidate beats the current pose's score by `SWITCH_MARGIN` (default 0.15) for `CONFIRM_FRAMES` consecutive frames (default 4 at 30 fps ≈ 0.13 s).
 - **Minimum hold:** after a switch, stay at least `MIN_HOLD_FRAMES` (default 9 ≈ 0.3 s), except for switching back to `idle` when tracking is lost for >0.5 s.
 - When no person is detected, ease to `idle` and fade the face patches to `eyes_open` + `smile`.
 
