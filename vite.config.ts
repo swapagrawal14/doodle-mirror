@@ -30,6 +30,8 @@ function serveAssets(): Plugin {
 }
 
 export default defineConfig({
+  // GitHub Pages serves the app from /doodle-mirror/; local dev and other hosts use /.
+  base: process.env.GITHUB_PAGES === 'true' ? '/doodle-mirror/' : '/',
   // Bundled JS/CSS go to dist/bundle so dist/assets stays the art folder.
   build: { assetsDir: 'bundle', target: 'es2022' },
   plugins: [serveAssets()],

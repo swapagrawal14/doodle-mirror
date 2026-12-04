@@ -16,7 +16,7 @@ export interface SkinAssets {
   mouths: Record<Viseme, ImageBitmap>;
 }
 
-const ASSET_ROOT = '/assets/';
+const ASSET_ROOT = `${import.meta.env.BASE_URL}assets/`;
 
 async function decode(file: string): Promise<ImageBitmap> {
   const res = await fetch(ASSET_ROOT + file);

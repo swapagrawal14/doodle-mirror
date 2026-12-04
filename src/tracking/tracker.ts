@@ -19,11 +19,12 @@ interface Landmarkers {
 }
 
 // Model and WASM files are self-hosted (npm run fetch-models): no third-party requests.
-const WASM_PATH = '/wasm';
+const BASE = import.meta.env.BASE_URL;
+const WASM_PATH = `${BASE}wasm`;
 const MODEL_PATHS = {
-  face: '/models/face_landmarker.task',
-  hand: '/models/hand_landmarker.task',
-  pose: '/models/pose_landmarker_lite.task',
+  face: `${BASE}models/face_landmarker.task`,
+  hand: `${BASE}models/hand_landmarker.task`,
+  pose: `${BASE}models/pose_landmarker_lite.task`,
 };
 
 async function createLandmarkers(delegate: Delegate): Promise<Landmarkers> {

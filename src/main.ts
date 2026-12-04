@@ -18,7 +18,7 @@ import { Recorder } from './record/recorder';
 import { computeLayout } from './render/layout';
 import { createStartScreen } from './ui/start-screen';
 
-const MANIFEST_URL = '/assets/manifest.json';
+const MANIFEST_URL = `${import.meta.env.BASE_URL}assets/manifest.json`;
 
 const DENIED_MESSAGE =
   'The camera is blocked. Click the camera icon in your address bar, choose Allow, then press Start mirror again.';

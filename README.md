@@ -6,7 +6,7 @@ Kiroween 2026 entry · Costume Contest · by Swapnil Agrawal
 
 Stand in front of your webcam. A hand-drawn doodle character copies your pose, blinks when you blink and moves her mouth when you talk. Switch costumes between doodle, vampire and ghost, then record a 9:16 clip with your voice (or a haunted version of it) and post it.
 
-> Live demo: _coming soon (Vercel)_
+> Live demo: [https://swapagrawal14.github.io/doodle-mirror/](https://swapagrawal14.github.io/doodle-mirror/)
 
 ## Why it's different
 Most webcam avatars are puppets: stretchy limbs and visible joints that wobble with every tracking glitch. Doodle Mirror animates **pose first**, the way hand-drawn cartoons are made. Every frame is a complete drawing. Your body only *chooses* which drawing to show (idle, wave, point, thumbs up, hands up, open arms, facepalm, dab), and a calm state machine switches between them with a little squash-and-settle. Eyes and mouth are drawn patches on top, so the doodle still blinks and lip-syncs live.
