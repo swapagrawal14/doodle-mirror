@@ -515,7 +515,24 @@
   "background": {
     "file": "bg/haunted.png",
     "w": 768,
-    "h": 1376
+    "h": 1376,
+    "moon": {
+      "x": 384,
+      "y": 235,
+      "r": 160
+    },
+    "candles": [
+      {
+        "x": 212,
+        "y": 1160,
+        "r": 110
+      },
+      {
+        "x": 596,
+        "y": 1140,
+        "r": 110
+      }
+    ]
   },
-  "notes": "head.x/head.y = face centre (between eyes and mouth) in pose-image px; head.size = face width (2.5 x inter-eye distance). Patch rects are relative to the face centre in units where face width = skins.<id>.face.refSize; draw at head + rect * (head.size / refSize)."
+  "notes": "head.x/head.y = face centre (between eyes and mouth) in pose-image px; head.size = face width (2.5 x inter-eye distance). Patch rects are relative to the face centre in units where face width = skins.<id>.face.refSize; draw at head + rect * (head.size / refSize). background.moon and background.candles are glow positions in background-plate px (r = glow radius)."
 }

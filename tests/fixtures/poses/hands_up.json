@@ -1,0 +1,1 @@
+{ "pose": "hands_up", "landmarks": { "lw": [-0.6, -2.0], "rw": [0.6, -2.0], "le": [-0.9, -1.0], "re": [0.9, -1.0] }, "hands": [{ "side": "left", "shape": "open" }, { "side": "right", "shape": "open" }] }

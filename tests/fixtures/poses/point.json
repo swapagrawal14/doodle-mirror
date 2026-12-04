@@ -1,0 +1,1 @@
+{ "pose": "point", "landmarks": { "rw": [1.9, -0.1], "re": [1.2, 0.0] }, "hands": [{ "side": "right", "shape": "index" }] }
