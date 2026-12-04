@@ -261,3 +261,14 @@ body {
   padding: 0;
   background: var(--swatch);
 }
+
+.paint-picker[hidden] {
+  display: none;
+}
+
+.paint-opacity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+}

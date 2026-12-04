@@ -1,4 +1,6 @@
 import { CONFIG } from '../config';
+import { landmarksToClip, meshUvs, paintTriangles, FACE_VERTEX_COUNT } from '../lens/face-mesh';
+import type { Landmark } from '../tracking/types';
 import { coverUv, defaultLensParams, featherHalfWidth, lensSize, passSize, type LensParams } from './lens-math';
 
 /**
@@ -159,6 +161,37 @@ void main() {
   o = vec4(mix(bg, p, a), 1.0);
 }`;
 
+// Face paint: the canonical-UV face mesh textured with the paint PNG. The texture is premultiplied on upload.
+const PAINT_VERT = `#version 300 es
+in vec2 a_pos;
+in vec2 a_uv;
+out vec2 v_uv;
+void main() {
+  v_uv = a_uv;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+
+const PAINT_FRAG = `#version 300 es
+precision mediump float;
+uniform sampler2D u_paint;
+uniform float u_opacity;
+in vec2 v_uv;
+out vec4 o;
+void main() {
+  o = texture(u_paint, v_uv) * u_opacity;
+}`;
+
+/** GL objects for face paint. Created on first use so the lens costs nothing while the feature is off. */
+interface PaintGl {
+  prog: Program;
+  vao: WebGLVertexArrayObject;
+  pos: WebGLBuffer;
+  uv: WebGLBuffer;
+  idx: WebGLBuffer;
+  tex: WebGLTexture;
+  count: number;
+}
+
 interface Target {
   tex: WebGLTexture;
   fbo: WebGLFramebuffer;
@@ -206,6 +239,9 @@ export class LensRenderer {
   private restoreFailed = false;
   private disposed = false;
   private prepared = false;
+  private paintGl: PaintGl | null = null;
+  private paintImage: HTMLImageElement | null = null;
+  private readonly paintPos = new Float32Array(FACE_VERTEX_COUNT * 2);
 
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -345,6 +381,39 @@ export class LensRenderer {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
+  /** Sets the face paint texture and builds the paint GL objects on first call. Safe to call again to swap paints. */
+  setPaint(img: HTMLImageElement): void {
+    this.paintImage = img;
+    if (this.contextLost || this.disposed) return;
+    this.initPaint();
+    this.uploadPaint();
+  }
+
+  /**
+   * Draws the face paint alone into `canvas` (transparent elsewhere). `landmarks` are the normalised, mirrored
+   * face landmarks. Returns false when nothing was drawn. Like `render`, `drawImage(canvas)` must follow in the same task.
+   */
+  renderPaint(landmarks: readonly Landmark[], opacity: number): boolean {
+    const pg = this.paintGl;
+    if (this.contextLost || this.disposed || !pg || !this.paintImage || opacity <= 0) return false;
+    if (!landmarksToClip(landmarks, this.paintPos)) return false;
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.disable(gl.BLEND);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(pg.prog.prog);
+    gl.bindVertexArray(pg.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, pg.pos);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.paintPos);
+    this.bind(0, pg.tex);
+    gl.uniform1i(pg.prog.u.u_paint, 0);
+    gl.uniform1f(pg.prog.u.u_opacity, opacity);
+    gl.drawElements(gl.TRIANGLES, pg.count, gl.UNSIGNED_SHORT, 0);
+    return true;
+  }
+
   /** Releases every GL object and the context itself. Safe to call more than once. */
   dispose(): void {
     if (this.disposed) return;
@@ -370,6 +439,8 @@ export class LensRenderer {
       this.initGl();
       this.contextLost = false;
       if (this.bgImage) this.uploadBackground();
+      this.paintGl = null;
+      if (this.paintImage) this.setPaint(this.paintImage);
     } catch (err) {
       this.restoreFailed = true;
       console.warn('Could not rebuild the lens after a WebGL context loss', err);
@@ -403,6 +474,60 @@ export class LensRenderer {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([26, 18, 38, 255]));
   }
 
+  private initPaint(): void {
+    if (this.paintGl) return;
+    const gl = this.gl;
+    const prog = this.linkWith(PAINT_VERT, PAINT_FRAG, ['u_paint', 'u_opacity']);
+    const vao = gl.createVertexArray();
+    const pos = gl.createBuffer();
+    const uv = gl.createBuffer();
+    const idx = gl.createBuffer();
+    if (!vao || !pos || !uv || !idx) throw new Error('Could not create the face paint buffers');
+    const tris = paintTriangles();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, pos);
+    gl.bufferData(gl.ARRAY_BUFFER, this.paintPos.byteLength, gl.DYNAMIC_DRAW);
+    const aPos = gl.getAttribLocation(prog.prog, 'a_pos');
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, uv);
+    gl.bufferData(gl.ARRAY_BUFFER, meshUvs(true), gl.STATIC_DRAW); // the lens shows a mirrored camera image
+    const aUv = gl.getAttribLocation(prog.prog, 'a_uv');
+    gl.enableVertexAttribArray(aUv);
+    gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idx);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tris, gl.STATIC_DRAW);
+    const tex = this.makeTexture();
+    this.paintGl = { prog, vao, pos, uv, idx, tex, count: tris.length };
+  }
+
+  private uploadPaint(): void {
+    const img = this.paintImage;
+    const pg = this.paintGl;
+    if (!img || !pg) return;
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, pg.tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); // v runs top to bottom in the UV data
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  }
+
+  private freePaint(): void {
+    const pg = this.paintGl;
+    if (!pg) return;
+    const gl = this.gl;
+    gl.deleteProgram(pg.prog.prog);
+    gl.deleteBuffer(pg.pos);
+    gl.deleteBuffer(pg.uv);
+    gl.deleteBuffer(pg.idx);
+    gl.deleteVertexArray(pg.vao);
+    gl.deleteTexture(pg.tex);
+    this.paintGl = null;
+  }
+
   private uploadBackground(): void {
     const img = this.bgImage;
     if (!img) return;
@@ -415,10 +540,14 @@ export class LensRenderer {
   }
 
   private link(fragSrc: string, uniforms: string[]): Program {
+    return this.linkWith(VERT, fragSrc, uniforms);
+  }
+
+  private linkWith(vertSrc: string, fragSrc: string, uniforms: string[]): Program {
     const gl = this.gl;
     const prog = gl.createProgram();
     if (!prog) throw new Error('Could not create a WebGL program');
-    const vs = compile(gl, gl.VERTEX_SHADER, VERT);
+    const vs = compile(gl, gl.VERTEX_SHADER, vertSrc);
     const fs = compile(gl, gl.FRAGMENT_SHADER, fragSrc);
     gl.attachShader(prog, vs);
     gl.attachShader(prog, fs);
@@ -476,6 +605,7 @@ export class LensRenderer {
   private freeGl(): void {
     const gl = this.gl;
     this.freeTargets();
+    this.freePaint();
     for (const t of [this.videoTex, this.maskTex, this.bgTex]) if (t) gl.deleteTexture(t);
     for (const p of [this.smoothP, this.inkP, this.composeP]) if (p) gl.deleteProgram(p.prog);
     if (this.quad) gl.deleteBuffer(this.quad);

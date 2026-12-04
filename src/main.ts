@@ -26,6 +26,8 @@ import { CameraFailure, onVideoFrames, startCamera } from './ui/camera';
 import { createControlBar } from './ui/controls';
 import { createDebugOverlay } from './ui/debug';
 import { createAirControls } from './ui/air-controls';
+import { createPaintControls } from './ui/paint-controls';
+import { DEFAULT_PAINT, clampOpacity, paintFile, parsePaintParam, type PaintId } from './lens/paint';
 import { AirPen } from './air/pen';
 import { drawAirDoodle } from './render/air-doodle';
 import { persistFlag, resolveFlag } from './util/flags';
@@ -222,6 +224,51 @@ async function boot(): Promise<void> {
       },
       airOn,
     );
+  }
+  // Face paint: off unless ?paint=1, ?paint=<id> or the stored toggle says so. The texture loads on first use.
+  const paintParam = parsePaintParam(window.location.search);
+  let paintOn = lens !== null && (paintParam !== null || resolveFlag('paint', window.location.search, airStorage, false));
+  let paintId: PaintId = paintParam ?? DEFAULT_PAINT;
+  let paintOpacity: number = CONFIG.PAINT_OPACITY;
+  let paintLoaded: PaintId | null = null;
+  let paintLoading = false;
+  const ensurePaint = (): void => {
+    if (!lens || paintLoading || paintLoaded === paintId) return;
+    const want = paintId;
+    paintLoading = true;
+    const img = new Image();
+    img.src = `${import.meta.env.BASE_URL}assets/${paintFile(want)}`;
+    img
+      .decode()
+      .then(() => {
+        lens?.setPaint(img);
+        paintLoaded = want;
+      })
+      .catch((err: unknown) => console.warn('Face paint failed to load', err))
+      .finally(() => {
+        paintLoading = false;
+        // A pick made while this load ran needs its own load.
+        if (paintOn && paintId !== want) ensurePaint();
+      });
+  };
+  if (lens) {
+    createPaintControls(
+      controls.element,
+      {
+        onToggle: (on) => {
+          paintOn = on;
+          persistFlag('paint', on, airStorage);
+          if (on) ensurePaint();
+        },
+        onPaint: (id) => {
+          paintId = id;
+          ensurePaint();
+        },
+        onOpacity: (v) => (paintOpacity = clampOpacity(v, paintOpacity)),
+      },
+      { on: paintOn, paint: paintId, opacity: paintOpacity },
+    );
+    if (paintOn) ensurePaint();
   }
   const setMode = (next: AppMode): void => {
     if (next === mode || !lens) return;
@@ -429,6 +476,10 @@ async function boot(): Promise<void> {
       lensCtx.clip();
       lensCtx.drawImage(personLayer, 0, 0);
       lensCtx.restore();
+    }
+    // Face paint: over the doodle (and the collar's face redraw), under the other accessories.
+    if (paintOn && paintLoaded !== null && tracking && latest?.hasFace) {
+      if (l.renderPaint(latest.face.landmarks, paintOpacity)) lensCtx.drawImage(l.canvas, 0, 0);
     }
     for (const s of accessories.states) if (s.kind !== 'collar') c.draw(lensCtx, s);
     const k = lensPoofScale();

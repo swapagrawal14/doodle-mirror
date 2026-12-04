@@ -22,15 +22,15 @@ doodle-mirror/
 │  ├─ pose/                classifier.ts (features → scores), hysteresis.ts (stable pose state)
 │  ├─ face/                eyes.ts (EAR → open/half/closed), visemes.ts (blendshapes/audio → mouth)
 │  ├─ rig/                 solver.ts (landmarks → bone angles, lean, bob), mesh.ts (arm skinning), face.ts (mouth/eye mapping), manifest.ts (rig.json)
-│  ├─ lens/                accessories.ts (landmarks to costume placement, One Euro smoothing, fang gate), costumes.ts (lens.json parse and validation). No DOM.
+│  ├─ lens/                accessories.ts (landmarks to costume placement, One Euro smoothing, fang gate), costumes.ts (lens.json parse and validation), face-mesh.ts + face-mesh-data.ts (face paint UVs, triangles, holes), paint.ts (paint ids). No DOM.
 │  ├─ air/                 Air Doodle logic (pinch.ts, fist.ts, wobble.ts, strokes.ts, pen.ts). No DOM.
 │  ├─ render/              air-doodle.ts (Air Doodle strokes on the lens output), lens.ts (default Doodle Lens WebGL2 renderer), lens-math.ts, costumes.ts (loads and draws accessory sprites), stage.ts, rig.ts (puppet rig renderer), character.ts (legacy pose mode), background.ts
 │  ├─ audio/               mic.ts, haunt.ts
 │  ├─ record/              recorder.ts
-│  ├─ ui/                  controls.ts (outfits, Puppet toggle), air-controls.ts (Air Doodle toggle and pickers), lens-sliders.ts, debug.ts, styles.css
+│  ├─ ui/                  controls.ts (outfits, Puppet toggle), air-controls.ts (Air Doodle toggle and pickers), paint-controls.ts (face paint toggle, picker, opacity), lens-sliders.ts, debug.ts, styles.css
 │  └─ util/                easing.ts, math.ts, oneEuro.ts, flags.ts (?flag= URL params plus persisted toggles)
 ├─ tests/                  Vitest specs mirroring src/
-├─ scripts/fetch-models.mjs
+├─ scripts/                fetch-models.mjs, gen-paint.mjs (face paint PNGs), gen-face-mesh.mjs (canonical UV data)
 ├─ index.html, vite.config.ts, tsconfig.json, eslint.config.js, vercel.json
 ```
 

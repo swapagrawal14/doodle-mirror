@@ -257,6 +257,12 @@ export const CONFIG = {
     { id: 'blood', hex: '#ff2d4a' },
     { id: 'ghost', hex: '#e8f7ff' },
   ],
+
+  // Face paint (src/lens/face-mesh.ts, paint.ts). Off by default: enable with ?paint=1 (or ?paint=<id>) or the Face paint button.
+  /** Starting paint opacity, 0 to 1. The slider changes it live. */
+  PAINT_OPACITY: 0.85,
+  /** Opacity slider step. */
+  PAINT_OPACITY_STEP: 0.05,
 } as const;
 
 export type Config = typeof CONFIG;
