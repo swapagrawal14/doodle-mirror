@@ -18,6 +18,17 @@ export interface DebugOverlay {
   update(info: DebugInfo): void;
   /** Re-aligns the overlay with the stage after a resize. */
   align(): void;
+  /** Adds a titled group of range sliders to the debug panel (hidden with it, never recorded). */
+  addSliders(title: string, sliders: SliderDef[]): void;
+}
+
+export interface SliderDef {
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  get(): number;
+  set(value: number): void;
 }
 
 /** Drawn on its own canvas over the stage, so it is never part of a recording. */
@@ -28,8 +39,11 @@ export function createDebugOverlay(parent: HTMLElement, stage: HTMLCanvasElement
   const panel = document.createElement('pre');
   panel.className = 'debug-panel';
   panel.setAttribute('aria-label', 'Debug info');
-  canvas.hidden = panel.hidden = true;
-  parent.append(canvas, panel);
+  const controls = document.createElement('div');
+  controls.className = 'debug-controls';
+  controls.setAttribute('aria-label', 'Debug sliders');
+  canvas.hidden = panel.hidden = controls.hidden = true;
+  parent.append(canvas, panel, controls);
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D is not available');
 
@@ -58,10 +72,37 @@ export function createDebugOverlay(parent: HTMLElement, stage: HTMLCanvasElement
     },
     toggle() {
       visible = !visible;
-      canvas.hidden = panel.hidden = !visible;
+      canvas.hidden = panel.hidden = controls.hidden = !visible;
       if (visible) align();
     },
     align,
+    addSliders(title, sliders) {
+      const head = document.createElement('div');
+      head.textContent = title;
+      controls.append(head);
+      for (const def of sliders) {
+        const row = document.createElement('label');
+        const name = document.createElement('span');
+        const out = document.createElement('output');
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.min = String(def.min);
+        input.max = String(def.max);
+        input.step = String(def.step);
+        input.value = String(def.get());
+        const show = (): void => {
+          out.textContent = Number(input.value).toFixed(2);
+        };
+        input.addEventListener('input', () => {
+          def.set(Number(input.value));
+          show();
+        });
+        name.textContent = def.label;
+        show();
+        row.append(name, input, out);
+        controls.append(row);
+      }
+    },
     update(info) {
       if (!visible) return;
       // Landmarks are normalised to the video frame, so draw them in a box with the video's aspect ratio.

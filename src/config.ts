@@ -145,6 +145,38 @@ export const CONFIG = {
   RECORD_MAX_SECONDS: 30,
   RECORD_FPS: 30,
   RECORD_COUNTDOWN_S: 3,
+
+  // Doodle Lens (render/lens.ts)
+  /** The lens canvas is never taller than this (720p). */
+  LENS_MAX_HEIGHT: 720,
+  /** Smoothing and ink passes run at this fraction of the lens size. Lower it on slow phones. */
+  LENS_SCALE: 0.75,
+  /** Kuwahara radius in pass pixels (0 = off, max 4). */
+  LENS_SMOOTH_RADIUS: 2,
+  /** Colour levels per channel after quantising. */
+  LENS_LEVELS: 6,
+  /** Saturation multiplier before quantising (1 = unchanged). */
+  LENS_SATURATION: 1.25,
+  /** Ink line strength 0..1. */
+  LENS_INK_STRENGTH: 0.9,
+  /** Difference of Gaussians threshold: higher means fewer, bolder lines. */
+  LENS_INK_THRESHOLD: 0.3,
+  /** XDoG gain applied to the difference of Gaussians before thresholding. */
+  LENS_INK_GAIN: 8,
+  /** XDoG tanh sharpness: higher gives harder, pen-like line edges. */
+  LENS_INK_SHARPNESS: 6,
+  /** Paper grain amplitude 0..1 (very subtle). */
+  LENS_GRAIN: 0.03,
+  /** Person mask edge feather in output pixels. */
+  LENS_FEATHER_PX: 2,
+  /** Segmentation runs every frame until the frame rate drops under this, then every 2nd frame. */
+  LENS_MIN_FPS: 24,
+  /** Segmentation goes back to every frame once the frame rate (at every 2nd frame) is above this. */
+  LENS_RECOVER_FPS: 40,
+  /** Smoothing of the frame time average used by the segmentation governor (0..1, higher reacts faster). */
+  LENS_FPS_EMA: 0.1,
+  /** Minimum frames between segmentation rate changes, so the governor cannot flip-flop. */
+  LENS_GOVERNOR_DWELL_FRAMES: 90,
 } as const;
 
 export type Config = typeof CONFIG;
