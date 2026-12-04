@@ -1,7 +1,7 @@
 import { nextCard, ONBOARDING_CARDS, prevCard } from '../onboarding/state';
 
 /**
- * Modal dialog with the onboarding cards. Next and Back buttons, a Skip button, Escape skips. Focus moves into the
+ * Non-modal bottom sheet with the onboarding cards (no scrim, the camera and face stay visible). Next and Back buttons, a Skip button, Escape skips. Focus moves into the
  * dialog and returns to the previously focused element when it closes. `onDone` runs once, on finish or skip.
  */
 export function createOnboarding(parent: HTMLElement, onDone: () => void): void {
@@ -9,7 +9,7 @@ export function createOnboarding(parent: HTMLElement, onDone: () => void): void 
   const root = document.createElement('div');
   root.className = 'onboarding';
   root.setAttribute('role', 'dialog');
-  root.setAttribute('aria-modal', 'true');
+  root.setAttribute('aria-modal', 'false');
   root.setAttribute('aria-labelledby', 'onboarding-title');
   root.setAttribute('aria-describedby', 'onboarding-body');
   root.innerHTML = `
@@ -73,7 +73,7 @@ export function createOnboarding(parent: HTMLElement, onDone: () => void): void 
       e.preventDefault();
       close();
     } else if (e.key === 'Tab') {
-      // Keep focus inside the dialog.
+      // Keep Tab cycling inside the sheet while it is open.
       const items = [skip, back, next].filter((b) => !b.hidden);
       const first = items[0];
       const last = items[items.length - 1];

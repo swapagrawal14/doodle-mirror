@@ -18,8 +18,9 @@ Doodle Mirror is a browser toy for Kiroween 2026 (Costume Contest category). **D
 5. **It is spooky but cute.** Fog, bats, candle flicker, a moon. Hot pink + sunny yellow brand palette stays visible through the Halloween palette.
 
 ## Doodle Lens (default mode)
-- Camera frame to doodle with a WebGL2 shader, person segmentation over `assets/bg/haunted.png`, 720p max.
+- Camera frame to a Snapchat-style cartoon with a WebGL2 shader (flat cel tone bands, thick wobbling black ink, face ink strokes, paper grain and vignette, Look: Low, Medium, Strong), person segmentation over `assets/bg/haunted.png`, sized to the screen (dpr capped at 2, long side at most 1280). The target is a steady 30 fps on a mid-range Android phone.
 - Costume accessories per skin from `assets/lens/lens.json`: default = tulip clip, vampire = collar + fangs (only when jawOpen > 0.15) + bat clip, ghost = hood + ghost clip.
+- Stickers turn with the head (yaw and pitch perspective) and fade out when the face is lost. Costume, look and feature buttons are in a bottom dock that never covers the face.
 - Outfit buttons and the fog poof change the accessory set. The Puppet button switches to the rig mode below.
 - The recorder captures the lens composite in lens mode.
 

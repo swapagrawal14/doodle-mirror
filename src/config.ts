@@ -147,26 +147,102 @@ export const CONFIG = {
   RECORD_COUNTDOWN_S: 3,
 
   // Doodle Lens (render/lens.ts)
-  /** The lens canvas is never taller than this (720p). */
-  LENS_MAX_HEIGHT: 720,
+  /** Camera sizes asked for in order (ideal, not exact): 720p, then 540p, then VGA. */
+  CAMERA_RESOLUTIONS: [
+    { width: 1280, height: 720 },
+    { width: 960, height: 540 },
+    { width: 640, height: 480 },
+  ] as readonly { width: number; height: number }[],
+  /** Camera frame rate asked for (ideal and max). */
+  CAMERA_FPS: 30,
+  /** The lens canvas long side never exceeds this many pixels. */
+  LENS_MAX_SIDE: 1280,
+  /** The lens canvas short side is never smaller than this, so the picture stays sharp. */
+  LENS_MIN_SHORT_SIDE: 480,
+  /** devicePixelRatio is capped here when sizing the lens canvas. */
+  LENS_DPR_CAP: 2,
+  /** Resolution scale rungs of the ResGovernor, best first. */
+  LENS_RES_STEPS: [1, 0.875, 0.75] as readonly number[],
+  /** The resolution scale never goes below this (a sharp look). */
+  LENS_MIN_RES_SCALE: 0.75,
+  /** The ResGovernor drops one rung when the smoothed frame rate stays under this. */
+  LENS_RES_DROP_FPS: 26,
+  /** The ResGovernor raises one rung when the smoothed frame rate stays above this. */
+  LENS_RES_RAISE_FPS: 50,
+  /** Frames under LENS_RES_DROP_FPS before a drop. */
+  LENS_RES_DROP_DWELL_FRAMES: 60,
+  /** Frames above LENS_RES_RAISE_FPS before a raise (longer than the drop dwell, so it cannot flip-flop). */
+  LENS_RES_RAISE_DWELL_FRAMES: 240,
   /** Smoothing and ink passes run at this fraction of the lens size. Lower it on slow phones. */
   LENS_SCALE: 0.75,
-  /** Kuwahara radius in pass pixels (0 = off, max 4). */
-  LENS_SMOOTH_RADIUS: 2,
-  /** Colour levels per channel after quantising. */
-  LENS_LEVELS: 6,
-  /** Saturation multiplier before quantising (1 = unchanged). */
-  LENS_SATURATION: 1.25,
-  /** Ink line strength 0..1. */
-  LENS_INK_STRENGTH: 0.9,
-  /** Difference of Gaussians threshold: higher means fewer, bolder lines. */
-  LENS_INK_THRESHOLD: 0.3,
-  /** XDoG gain applied to the difference of Gaussians before thresholding. */
+  /** Flat tone multipliers per band, dark to light, for 3 and 4 band looks (all at most 1 so the bright band is the pure hue). */
+  LENS_BAND_TONES: {
+    3: [0.62, 0.84, 1],
+    4: [0.58, 0.76, 0.9, 1],
+  } as Readonly<Record<3 | 4, readonly number[]>>,
+  /** Luma range stretched to 0..1 before the band split, so faces fill all the bands. */
+  LENS_LUMA_LO: 0.1,
+  LENS_LUMA_HI: 0.88,
+  /** Pixels darker than this luma get the dark multiplier, so black hair and shadows stay near black. */
+  LENS_DARK_LUMA: 0.12,
+  LENS_DARK_MUL: 0.4,
+  /** Band edge transition width in output pixels (crisp, not a gradient). */
+  LENS_BAND_EDGE_PX: 1.5,
+  /** Smallest band edge half width in luma units, so sensor noise cannot flip flat areas between tones. */
+  LENS_BAND_MIN_SOFT: 0.01,
+  /** Three looks. Even `low` keeps flat bands and an ink line of at least 2 css px. */
+  LENS_INTENSITY_PRESETS: {
+    low: { bands: 4, saturation: 1.25, inkPx: 2, inkStrength: 0.85, wobbleAmpPx: 0.8, grain: 0.1, vignette: 0.25, skinWarm: 0.05 },
+    medium: { bands: 4, saturation: 1.4, inkPx: 3, inkStrength: 0.95, wobbleAmpPx: 1.1, grain: 0.14, vignette: 0.35, skinWarm: 0.07 },
+    strong: { bands: 3, saturation: 1.55, inkPx: 3.5, inkStrength: 1, wobbleAmpPx: 1.5, grain: 0.18, vignette: 0.45, skinWarm: 0.09 },
+  } as Readonly<
+    Record<
+      'low' | 'medium' | 'strong',
+      { bands: 3 | 4; saturation: number; inkPx: number; inkStrength: number; wobbleAmpPx: number; grain: number; vignette: number; skinWarm: number }
+    >
+  >,
+  /** Legacy XDoG gain and sharpness, kept for the inkAmount helper. */
   LENS_INK_GAIN: 8,
-  /** XDoG tanh sharpness: higher gives harder, pen-like line edges. */
   LENS_INK_SHARPNESS: 6,
-  /** Paper grain amplitude 0..1 (very subtle). */
-  LENS_GRAIN: 0.03,
+  /** The ink line boils (changes shape) this many times a second. */
+  LENS_WOBBLE_HZ: 4,
+  /** Number of distinct wobble patterns cycled by the boil. */
+  LENS_WOBBLE_VARIANTS: 3,
+  /** Wobble noise cells per lens height. */
+  LENS_WOBBLE_FREQ: 9,
+  /** Ink colour (near black, slightly purple). */
+  LENS_INK_COLOR: [0.047, 0.039, 0.063] as readonly number[],
+  /** Luma edge strength range that maps to no ink .. full ink. */
+  LENS_INK_EDGE_LO: 0.08,
+  LENS_INK_EDGE_HI: 0.22,
+  /** Skin tones never go darker than this band tone, so faces stay warm and clean. */
+  LENS_SKIN_MIN_TONE: 0.76,
+  /** Skin saturation is capped to this multiplier (no orange faces). */
+  LENS_SKIN_MAX_SAT: 1.2,
+  /** Face landmark ink strokes (lens/face-ink.ts). Widths are multiples of the lens ink width. */
+  FACE_INK_JAW_WIDTH: 1,
+  FACE_INK_BROW_WIDTH: 1.15,
+  FACE_INK_EYE_WIDTH: 1.15,
+  FACE_INK_NOSE_WIDTH: 0.8,
+  FACE_INK_LIP_WIDTH: 0.9,
+  /** Stroke point wobble in css px (before pxScale). */
+  FACE_INK_WOBBLE_PX: 0.9,
+  /** Alpha of the face strokes. */
+  FACE_INK_ALPHA: 0.92,
+  /** One Euro settings of the stroke points. */
+  FACE_INK_MIN_CUTOFF: 2.5,
+  FACE_INK_BETA: 0.08,
+  /** Face stroke fade in and out time in ms. */
+  FACE_INK_FADE_MS: 200,
+  /** Vignette: normalised distance (centre 0, corner 1) where it starts and where it is full. */
+  LENS_VIGNETTE_START: 0.45,
+  LENS_VIGNETTE_END: 1,
+  /** Paper tints: warm brown vignette, cream and brown grain flecks. */
+  LENS_VIGNETTE_COLOR: [0.2, 0.1, 0.05] as readonly number[],
+  LENS_GRAIN_LIGHT: [1, 0.96, 0.85] as readonly number[],
+  LENS_GRAIN_DARK: [0.25, 0.14, 0.08] as readonly number[],
+  /** Grain fibre noise size in css px. */
+  LENS_GRAIN_FIBRE_PX: 6,
   /** Person mask edge feather in output pixels. */
   LENS_FEATHER_PX: 2,
   /** Segmentation runs every frame until the frame rate drops under this, then every 2nd frame. */
@@ -180,6 +256,14 @@ export const CONFIG = {
   LENS_FPS_EMA: 0.1,
   /** Minimum frames between segmentation rate changes, so the governor cannot flip-flop. */
   LENS_GOVERNOR_DWELL_FRAMES: 90,
+  /** Doodle Lens runs the segmenter at most every Nth frame and reuses the last mask in between. */
+  LENS_SEGMENT_MIN_INTERVAL: 2,
+  /** Doodle Lens runs pose (only when a collar needs shoulders) on every Nth tracked frame. */
+  LENS_POSE_EVERY_N_FRAMES: 2,
+  /** A detection pass that takes longer than this (ms) makes the tracker rest for the overrun, so work never queues up. */
+  TRACK_BUDGET_MS: 40,
+  /** Smoothing of the ?debug=1 fps badge averages (0..1). */
+  DEBUG_FPS_EMA: 0.1,
 
   // Doodle Lens costumes (lens/accessories.ts)
   /** Default mode: Doodle Lens. false starts in the puppet rig (the Puppet button still toggles at runtime). */
@@ -215,11 +299,34 @@ export const CONFIG = {
   FOREHEAD_WIDTH_PER_FACE: 1.0,
   FOREHEAD_DROP_FACES: 0.12,
   /** One Euro filter for accessory placement (x, y, width in lens px; rotation in radians). */
-  ACCESSORY_MIN_CUTOFF: 1.2,
-  ACCESSORY_BETA: 0.01,
+  ACCESSORY_MIN_CUTOFF: 1.4,
+  ACCESSORY_BETA: 0.04,
   ACCESSORY_D_CUTOFF: 1.0,
   /** Accessories fade in and out over this time, ms (face found or lost, fangs gate). */
   ACCESSORY_FADE_MS: 150,
+  /** Face lost: keep drawing the last placement for this long, then fade out over ACCESSORY_LOST_FADE_MS. */
+  ACCESSORY_LOST_HOLD_MS: 150,
+  ACCESSORY_LOST_FADE_MS: 250,
+  /** Head orientation limits (radians) and the One Euro filter of yaw and pitch. */
+  HEAD_MAX_YAW: (50 * Math.PI) / 180,
+  HEAD_MAX_PITCH: (35 * Math.PI) / 180,
+  HEAD_MIN_CUTOFF: 1.2,
+  HEAD_BETA: 0.02,
+  /** Landmark fallback: nose tip height between the eye line (0) and the chin (1) when the head is level. Not device tested. */
+  HEAD_PITCH_NEUTRAL_T: 0.45,
+  /** Landmark fallback: radians of pitch per unit of nose height change (fraction of eye line to chin). */
+  HEAD_PITCH_GAIN: 1.6,
+  /** Sticker perspective: focal length in sticker half widths, slices per sticker, and the angle below which no slicing is done. */
+  PERSPECTIVE_FOCAL: 3,
+  PERSPECTIVE_SLICES: 10,
+  PERSPECTIVE_MIN_RAD: (1.5 * Math.PI) / 180,
+  /** How much of the head yaw and pitch each sticker kind follows (the collar rides lower on the neck). */
+  YAW_WEIGHT: { hat: 1, hood: 1, clip: 1, clipRight: 1, forehead: 1, collar: 0.6, fangs: 0.8 } as Readonly<Record<string, number>>,
+  /** Hats shift sideways with yaw by this many face widths per radian of yaw. */
+  HAT_YAW_SHIFT_FACES: 0.12,
+  /** Fang anchor: weights of the inner (82, 13, 312) and outer (37, 0, 267) upper lip landmarks. */
+  FANG_LIP_INNER: 0.7,
+  FANG_LIP_OUTER: 0.3,
   /** Ink outline drawn around each accessory sprite, as a fraction of the sprite width. */
   ACCESSORY_OUTLINE: 0.012,
   /** Pass scale used while the frame governor has dropped segmentation to every 2nd frame (the loop is slow). */

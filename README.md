@@ -16,6 +16,7 @@ Stand in front of your webcam. In **Doodle Lens** (the default) your own camera 
 - **Face paint** (`.kiro/specs/face-paint/`): Paint a texture onto the tracked face in Doodle Lens mode, under the costume accessories and over the doodle shader.
 - **Judge friendly modes** (`.kiro/specs/judge-modes/`): Runway mode. A 30 second auto show cycles every costume (default, vampire, ghost, witch, pumpkin, skeleton, mummy, devil) in equal slots.
 - **Kiro showcase** (`.kiro/specs/kiro-showcase/`): Show how the app was built with Kiro: hooks, checks, a generated README feature list and an honest usage log.
+- **Lens quality** (`.kiro/specs/lens-quality/`): Doodle Lens looks like a bold cartoon filter and runs smoothly on a mid-range Android phone in Chrome.
 - **Monster voice and sound fx** (`.kiro/specs/monster-voice/`): Voices. Recordings can use Off, Vampire (pitch down, slight reverb), Ghost (pitch up, echo) or Monster (deep, distortion).
 - **Photo booth** (`.kiro/specs/photo-booth/`): A framed photo of the Doodle Lens output.
 - **Polish and robustness** (`.kiro/specs/polish/`): PWA. The app has a web manifest (name, theme colours, 192, 512 and maskable icons) and a service worker so it opens offline after one visit.
@@ -37,6 +38,8 @@ All features after the base lens are **off by default**. Turn them on with their
 | `?src=<url>` | Run a same-origin video file instead of the camera |
 | `?onboarding=0` | Skip the first-run cards |
 | `?lowpower=1` | Low power mode: cut-out and face paint update every 2nd frame |
+| `?look=low`, `medium`, `strong` | Doodle Lens look intensity (default `strong`, also remembered in localStorage and set by the Look buttons) |
+| `?debug=1` | Small fps badge top right: render fps, detect fps, resolution scale, output size, delegate |
 | keys `1` `2` `3` | Switch costume (default, vampire, ghost) |
 | `P` | Toggle Puppet mode |
 | `R` | Record (30 s max) |
@@ -55,24 +58,40 @@ Everything below was built and unit tested in a sandbox without a camera, microp
 - Photo booth countdown on a phone and the Share sheet on iOS Safari and Android Chrome.
 - Runway timing, a real video file through the pipeline, onboarding keyboard use, Safari video autoplay.
 - PWA offline reload, install prompt and maskable icon, camera flip, camera deny and retry, tab hidden, forced WebGL context loss, the low power badge, reduced motion in OS settings.
+- Lens quality (all of it is new and was built in a sandbox with no GPU, WebGL, camera or phone):
+  - The shader look on a real phone: cel bands, ink width, wobble, skin tone, paper grain and vignette at Low, Medium and Strong, and the tuned numbers (strong = 3 bands, low and medium = 4, ink 2, 3 and 3.5 css px).
+  - A steady 30 fps on a mid-range Android phone, and how the resolution governor (1, 0.875, 0.75) behaves there.
+  - 1280x720 negotiation and the 960x540 and 640x480 fallbacks on a real camera.
+  - MediaPipe still runs on the main thread. It is staggered (face, then segmenter, hand, pose, each in its own task) and the hand, pose and segmenter models load lazily, but a worker is not attempted. Whether Start mirror stays responsive and what the GPU delegate costs on a phone is unmeasured.
+  - Sticker perspective: how it feels and looks (per slice triangles, seams), the assumed axis signs of the MediaPipe face matrix (flip in `src/lens/head-pose.ts` if yaw is inverted), `HEAD_PITCH_NEUTRAL_T` 0.45 and `HEAD_PITCH_GAIN` 1.6 for the landmark fallback, and the tuned One Euro numbers (`ACCESSORY_MIN_CUTOFF` 1.4, `ACCESSORY_BETA` 0.04, head 1.2 and 0.02).
+  - Cost of tilted stickers (20 clipped draws each per frame, no cache or slice reduction yet), possible doubled alpha on translucent sprite edges where slices overlap, and band edge shimmer in dim light (the band edge has a minimum softness of 0.01 luma). Read yaw and pitch in the `?debug=1` badge to check the head pose signs.
+  - The bottom dock, safe-area insets, `dvh` and the bottom sheet onboarding on small screens, and the selfie mirror with a real raised right hand (the mapping and the stylesheet are unit tested).
 - That the Kiro hooks in `.kiro/hooks/` fire on save inside Kiro.
 
 ## Doodle Lens (default)
 A Snapchat-lens style mode: your live camera is the animation, so every gesture and expression is 1:1.
 
-- **Doodle shader** (`src/render/lens.ts`, WebGL2): Kuwahara smoothing, XDoG ink lines, colour quantising, a saturation boost and static paper grain. Output is at most 720p (`LENS_MAX_HEIGHT`).
+- **Cartoon look** (`src/render/lens.ts`, WebGL2): a small edge-preserving blur removes sensor noise, then each colour is cel shaded into flat tone bands (3 on Strong, 4 on Low and Medium) with a saturated palette. Skin is detected and kept warm with a brighter darkest band, and near black hair stays dark. Thick black ink outlines (2, 3 and 3.5 css px for Low, Medium, Strong) follow the face, eyes, lips, hair and the body silhouette from the person mask, and they wobble: the line field changes 4 times a second (boil). It is never a blurred photo, even on Low.
+- **Face ink** (`src/lens/face-ink.ts`, `src/render/face-ink-draw.ts`): extra hand-drawn strokes for the eyebrows, eye outlines, nose line, lip line and jaw line are drawn from the face landmarks (One Euro smoothed, same wobble), so the face still looks drawn in bad light. They fade with the face.
+- **Paper:** a paper grain and a soft vignette overlay is rendered once per canvas size and look, then drawn over the finished frame. Your Air doodle strokes and fx stay on top of it.
+- **Look control:** the **Look: Low | Medium | Strong** buttons in the bottom dock, or `?look=low|medium|strong`. The choice is remembered. Default Strong.
+- **Sharp and sized for the screen:** the camera asks for 1280x720, then 960x540, then 640x480, at 30 fps. The canvas backing size follows `devicePixelRatio` capped at 2, the long side is at most 1280 (`LENS_MAX_SIDE`), and the picture is fitted into the area above the bottom dock so the dock never covers your face.
 - **Background:** the MediaPipe multiclass selfie segmenter (`selfie_multiclass_256x256.tflite`, self-hosted) cuts you out and `assets/bg/haunted.png` goes behind you. The mask edge is feathered.
 - **Costumes** (`assets/lens/lens.json`, `src/lens/accessories.ts`) are placed from the 478 face landmarks and smoothed with a One Euro filter, and fade out when no face is found:
   - Fangs hang from the upper lip and show only while `jawOpen` is above 0.15 (they peek out when you talk), at 1.15 x the mouth width.
   - The vampire collar sits under the chin, 2.4 x shoulder width when both shoulders are visible, else 3.2 x face width. It is drawn over your body and under your face (the face oval of the person layer is redrawn on top of it).
   - The ghost hood is scaled so its face oval is 1.15 x your face width and centred on your face oval.
   - Hair clips sit above your screen-left temple at 0.35 x face width. All pieces rotate with the roll of your eye line.
-  - Layer order: background, doodled person, collar, face oval of the person, everything else.
+  - Stickers turn with your head: yaw and pitch come from the face transformation matrix (landmark fallback) and hats, hood, horns, clips and the collar are drawn in perspective, as 10 vertical slices of two triangles each, once the head is turned more than 1.5 degrees. Hats also shift with the turning skull. Fangs anchor to upper lip landmarks and scale with the mouth width. Placement is tuned for low jitter (`ACCESSORY_MIN_CUTOFF` 1.4, `ACCESSORY_BETA` 0.04). When the face is lost the stickers hold for 150 ms, then fade out over 250 ms.
+  - Layer order: background, doodled person, collar, face oval of the person, face ink, everything else, then the paper overlay.
 - **Outfit buttons and the fog poof** change the accessory set (default: tulip clip, vampire: collar, fangs, bat clip, ghost: hood, ghost clip).
 - **Puppet** button (or `P`) switches to the puppet rig and back. The costume stays in sync.
 - **Recording** captures the lens composite (never the raw webcam image) in lens mode and the rig stage in puppet mode.
-- **Frame rate governor:** segmentation runs every frame until the smoothed rate drops under 24 fps, then every 2nd frame (the last mask is reused) and the shader passes drop from 0.75 to 0.5 of the lens size. They return above 45 fps, measured on the render loop (not the camera), after a 90 frame dwell, so they cannot flip-flop. See `LENS_*` in `src/config.ts`.
-- **Debug sliders:** press `D` for the debug panel. The Doodle lens group has live sliders for smoothing, levels, saturation, ink strength, ink threshold, grain and edge feather.
+- **Smooth on a phone:** in lens mode the face runs every frame, pose only when a costume needs shoulders (the vampire collar), hands only when Air doodle or the wave trigger is on, and the segmenter at most every 2nd frame with the last mask reused. Hand, pose and segmenter models are created lazily, one per task, so Start mirror does not freeze the page, and detection is staggered so a pending render can run between models. MediaPipe still runs on the main thread (no worker yet). Detection is skipped while one is running or after one took longer than 40 ms.
+- **Frame rate governors:** segmentation runs every 2nd frame at most (every 2nd frame is the floor in lens mode, low power adds more). A resolution governor steps the output scale 1, 0.875, 0.75 (never below 0.75, so it stays sharp) when the smoothed rate is under 26 fps for 60 frames, and back up above 50 fps after 240 frames. The existing segment and low power governors (24 and 45 fps) stay. See `LENS_*` in `src/config.ts`.
+- **FPS counter:** add `?debug=1` for a small badge with render fps, detect fps, resolution scale, output size and delegate. It does not need the D panel.
+- **Bottom dock and text:** costume, look and feature buttons sit in one bottom dock that is visible as soon as the mirror runs. Status and error text is 18px bold on a dark pill (contrast at least 7:1). Onboarding is a bottom sheet that leaves your face visible.
+- **Debug sliders:** press `D` for the debug panel. The Doodle lens group has live sliders for the look (bands, saturation, ink width, ink strength, wobble, grain, vignette, skin warmth) and edge feather.
 - **Models:** face, hand and pose landmarkers plus the selfie segmenter, all fetched by `npm run fetch-models` and served from this site.
 - **Air doodle** (off by default): the **Air doodle** button, or `?air=1` in the URL (`?air=0` forces it off), lets you draw in the air in lens mode. Pinch your thumb and index finger to put the pen down (the index fingertip draws), open your hand to lift it. Strokes use the same dark ink as the lens lines with a slight wobble, in 5 spooky colours (pumpkin, slime, witch, blood, ghost) and an ink or glow brush. Hold a fist for 1 second to clear. Strokes fade 8 seconds after you lift the pen unless **Keep** is on. They are drawn on the lens output, so recorded clips include them. It reuses the hand landmarker and adds no model. It stays off by default until it is measured at 24+ fps on a mid-range Android phone. See `.kiro/specs/air-doodle/` and `AIR_*` in `src/config.ts`.
 - **Spooky fx** (off by default): the **Spooky fx** button, or `?fx=1` (`?fx=0` forces off), turns face and hand moves into doodle effects in lens mode. Blink both eyes: bats flap out from behind your head. Open your mouth wide (`jawOpen` above 0.5): a ghostly breath puff. Raise your eyebrows: your hat or hood bounces. Smile: candy-corn sparkles. Wave a hand side to side: the next costume (not while pinching, so it cannot clash with the Air doodle pen). At most 40 sprites are alive, and the fps governor lowers that to 16 when it drops to every 2nd segmentation frame. The sprites load the first time it is switched on, there is no new model, and the effects appear in recorded clips. Off by default until it is measured at 24+ fps on a mid-range Android phone. Sprites come from `node scripts/gen-fx.mjs`. See `.kiro/specs/triggers/` and `FX_*` in `src/config.ts`.

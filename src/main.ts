@@ -11,7 +11,16 @@ import { RigRenderer } from './render/rig';
 import { RigSolver } from './rig/solver';
 import { mouthShape, eyeStatesFromBlendshapes } from './rig/face';
 import { ema } from './util/math';
-import { createStage, fitAspect } from './render/stage';
+import { createStage } from './render/stage';
+import { DOCK_DEFAULT_PX, fitAspectAboveDock, reservedDockHeight } from './ui/layout';
+import { inkWidthCanvasPx, outputSize } from './render/lens-math';
+import { FaceInk } from './lens/face-ink';
+import { drawFaceInk } from './render/face-ink-draw';
+import { persistIntensity, presetFor, resolveIntensity } from './lens/intensity';
+import { createLookControl } from './ui/look-control';
+import { stepFade } from './util/fade';
+import { nextFrame, yieldToRender } from './util/yield';
+import { ResGovernor } from './render/res-governor';
 import { LensRenderer } from './render/lens';
 import { Costumes } from './render/costumes';
 import { AccessoryTracker } from './lens/accessories';
@@ -21,11 +30,13 @@ import { Segmenter } from './tracking/segmenter';
 import { addLensSliders } from './ui/lens-sliders';
 import { FeatureExtractor } from './tracking/features';
 import { CONFIG } from './config';
+import { DetectGate, createNeeds, trackerNeeds, type TrackerNeeds } from './tracking/schedule';
 import { Tracker } from './tracking/tracker';
 import type { TrackingResult } from './tracking/types';
 import { CameraFailure, listCameraIds, onVideoFrames, startCamera, startVideoFile } from './ui/camera';
 import { createControlBar } from './ui/controls';
 import { createDebugOverlay } from './ui/debug';
+import { createFpsBadge } from './ui/fps-badge';
 import { createAirControls } from './ui/air-controls';
 import { createFxToggle } from './ui/fx-controls';
 import { FxSprites } from './render/fx';
@@ -136,10 +147,39 @@ async function boot(): Promise<void> {
   let paintCacheValid = false;
   /** The lens draws while it exists, its context is alive and the camera has produced a frame. */
   const lensActive = (): boolean => mode === 'lens' && lens !== null && !lens.lost;
+  /** Height reserved for the bottom dock: measured once shown (capped at 22% of the viewport), a default until then. */
+  const dockPx = (): number => {
+    const measured = controls.element.hidden ? DOCK_DEFAULT_PX : controls.element.offsetHeight || DOCK_DEFAULT_PX;
+    return reservedDockHeight(measured, window.innerHeight);
+  };
   const fitLens = (): void => {
-    const { w, h } = fitAspect(lensOut.width / lensOut.height, window.innerWidth, window.innerHeight);
+    app.style.setProperty('--dock-h', `${dockPx()}px`);
+    const aspect = video.videoWidth > 0 && video.videoHeight > 0 ? video.videoWidth / video.videoHeight : lensOut.width / lensOut.height;
+    const { w, h } = fitAspectAboveDock(aspect, window.innerWidth, window.innerHeight, dockPx());
     lensOut.style.width = `${w}px`;
     lensOut.style.height = `${h}px`;
+  };
+  /** Keeps the lens canvas at css size * min(dpr, 2) * resolution scale. Numeric keys only, so a steady frame allocates nothing. */
+  const resGovernor = new ResGovernor();
+  let sizeKeyW = 0;
+  let sizeKeyH = 0;
+  let sizeKeyDpr = 0;
+  let sizeKeyScale = 0;
+  const applyLensSize = (l: LensRenderer): void => {
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (!(vw > 0) || !(vh > 0)) return;
+    const css = fitAspectAboveDock(vw / vh, window.innerWidth, window.innerHeight, dockPx());
+    const dpr = window.devicePixelRatio || 1;
+    const scale = resGovernor.scale;
+    if (css.w === sizeKeyW && css.h === sizeKeyH && dpr === sizeKeyDpr && scale === sizeKeyScale) return;
+    sizeKeyW = css.w;
+    sizeKeyH = css.h;
+    sizeKeyDpr = dpr;
+    sizeKeyScale = scale;
+    const size = outputSize(vw, vh, css.w, css.h, dpr, scale);
+    l.pxScale = size.pxScale;
+    l.setOutputSize(size.w, size.h);
   };
   window.addEventListener('resize', fitLens);
 
@@ -173,6 +213,7 @@ async function boot(): Promise<void> {
   video.setAttribute('aria-label', 'Your camera');
   app.appendChild(video);
   const debug = createDebugOverlay(app, stage.canvas);
+  const fpsBadge = createFpsBadge(app, flagFromSearch(window.location.search, 'debug') === true);
   const recorder = new Recorder(stage.canvas);
   let pipOn = false;
   const toggleRecord = async (): Promise<void> => {
@@ -195,7 +236,7 @@ async function boot(): Promise<void> {
     } catch (err) {
       console.warn(err);
       controls.setRecording(false);
-      controls.notify('Recording is not available right now.');
+      controls.notify('Recording is not available right now.', true);
     }
   };
   const controls = createControlBar(app, manifest, {
@@ -209,6 +250,8 @@ async function boot(): Promise<void> {
     onDebugToggle: () => debug.toggle(),
     onPuppetToggle: () => setMode(mode === 'lens' ? 'puppet' : 'lens'),
   });
+  // Chips appearing or wrapping change the dock height: refit so the canvas never sits under it.
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => fitLens()).observe(controls.element);
   if (lens) {
     addLensSliders(debug, lens.params);
     const l = lens;
@@ -219,10 +262,10 @@ async function boot(): Promise<void> {
         // The rebuild threw: the lens will not come back this session, so make the puppet the real mode.
         mode = 'puppet';
         controls.setPuppet(true, false);
-        controls.notify('Doodle Lens stopped after a graphics reset. Reload the page to get it back. Showing the puppet.');
+        controls.notify('Doodle Lens stopped after a graphics reset. Reload the page to get it back. Showing the puppet.', true);
       } else if (l.lost) {
         controls.setPuppet(true);
-        controls.notify('Doodle Lens paused: the graphics context was lost. Showing the puppet until it returns.');
+        controls.notify('Doodle Lens paused: the graphics context was lost. Showing the puppet until it returns.', true);
       } else {
         controls.setPuppet(mode === 'puppet');
         controls.notify('');
@@ -232,6 +275,33 @@ async function boot(): Promise<void> {
     };
   }
   controls.setPuppet(mode === 'puppet', lens !== null);
+  // Look strength (low, medium, strong): ?look= wins, then the stored choice, default strong.
+  const lookStorage = ((): Storage | null => {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  })();
+  if (lens) {
+    const l = lens;
+    const applyLook = (id: ReturnType<typeof resolveIntensity>): void => {
+      Object.assign(l.params, presetFor(id));
+    };
+    const initialLook = resolveIntensity(window.location.search, lookStorage);
+    applyLook(initialLook);
+    createLookControl(
+      controls.element,
+      (id) => {
+        applyLook(id);
+        persistIntensity(id, lookStorage);
+      },
+      initialLook,
+    );
+  }
+  const faceInk = new FaceInk();
+  let faceInkAlpha = 0;
+  let faceInkMs = 0;
   // Air Doodle: off unless ?air=1 or the stored toggle says so. It draws on the lens canvas only.
   const airPen = new AirPen();
   const airStorage = ((): Storage | null => {
@@ -446,7 +516,7 @@ async function boot(): Promise<void> {
             navigator
               .share({ files: [r.file], title: CONFIG.BOOTH_CAPTION })
               .catch((err: unknown) => {
-                if (!isShareAbort(err)) controls.notify('Sharing failed. Use Save photo instead.');
+                if (!isShareAbort(err)) controls.notify('Sharing failed. Use Save photo instead.', true);
               });
           },
         },
@@ -509,7 +579,7 @@ async function boot(): Promise<void> {
       })
       .catch((err: unknown) => {
         console.warn(err);
-        controls.notify('Could not make the photo.');
+        controls.notify('Could not make the photo.', true);
       });
   };
   /** Costumes the wave cycles through: the three core ones, plus the extras while they are on. */
@@ -539,7 +609,7 @@ async function boot(): Promise<void> {
   controls.setSkin(activeSkin);
   if (!Recorder.isSupported()) {
     controls.setRecordAvailable(false);
-    controls.notify('This browser cannot record clips. Try Chrome, Edge or Firefox.');
+    controls.notify('This browser cannot record clips. Try Chrome, Edge or Firefox.', true);
   }
   const selectSkin = async (id: CostumeId): Promise<void> => {
     if (lensActive()) {
@@ -681,6 +751,7 @@ async function boot(): Promise<void> {
   let lastDrawnTrack = -1;
   let lastFxTrack = -1;
   let trackVersion = 0;
+  let lastInkTrack = -1;
   const showCanvas = (lensOn: boolean): void => {
     if (shownLens === lensOn) return;
     shownLens = lensOn;
@@ -724,6 +795,7 @@ async function boot(): Promise<void> {
     if (video.readyState < 2 || video.videoWidth === 0) return false;
     if (video.currentTime !== lastVideoTime) {
       lastVideoTime = video.currentTime;
+      applyLensSize(l);
       l.passScale = segmenter && segmenter.interval === 2 ? CONFIG.LENS_SCALE_LOW : CONFIG.LENS_SCALE;
       l.prepare(video);
     }
@@ -745,17 +817,21 @@ async function boot(): Promise<void> {
         w,
         h,
         now,
+        face && face.hasMatrix ? face.matrix : null,
+        activeTracker ? activeTracker.mirror : true,
       );
     }
     const fxReady = fxOn ? fxSprites : null;
     const fxLive = fxReady !== null;
     const fx = policy.particles ? fxReady : null; // reduced motion: no particles, the wave trigger still runs
     if (fxLive) stepFx(now);
-    l.render('background');
+    // The paper overlay is drawn into the WebGL canvas only when its size or look changed: do it before the layers.
+    const paper = l.renderPaper();
+    l.render('background', now);
     lensCtx.drawImage(l.canvas, 0, 0);
     // Bats fly out from behind the head: over the background, under the person.
     if (fx) fx.draw(lensCtx, pool, true);
-    l.render('person');
+    l.render('person', now);
     lensCtx.drawImage(l.canvas, 0, 0);
     // The collar sits over the body but under the face: draw it, then put the face oval of the person back on top.
     let collar = false;
@@ -795,6 +871,22 @@ async function boot(): Promise<void> {
         }
       } else paintCacheValid = false;
     } else paintCacheValid = false;
+    // Face landmark ink strokes: over the doodle and the face paint, under the accessories.
+    {
+      const r = tracking ? latest : null;
+      const have = faceInk.update(
+        r && r.hasFace ? r.face.landmarks : null,
+        w,
+        h,
+        now,
+        CONFIG.FACE_INK_WOBBLE_PX * l.pxScale,
+        lastInkTrack !== trackVersion,
+      );
+      lastInkTrack = trackVersion;
+      faceInkAlpha = stepFade(faceInkAlpha, have ? 1 : 0, faceInkMs > 0 ? now - faceInkMs : 0, CONFIG.FACE_INK_FADE_MS);
+      faceInkMs = now;
+      drawFaceInk(lensCtx, faceInk, inkWidthCanvasPx(l.params.inkPx, l.pxScale), faceInkAlpha);
+    }
     const bouncing = fxLive && policy.shake && bounce.active;
     if (bouncing) bounceShift(bounce.offset, accessories.faceMetrics.faceWidth, accessories.faceMetrics.roll, shift);
     for (const s of accessories.states) {
@@ -808,6 +900,9 @@ async function boot(): Promise<void> {
         s.place.y -= shift.y;
       } else c.draw(lensCtx, s);
     }
+    // Paper grain and vignette go over the whole drawn picture, accessories included. Sparkles, the poof and the air
+    // doodle come after it, so the user's own drawing and the effects stay clean and bright.
+    if (paper) lensCtx.drawImage(paper, 0, 0);
     if (fx) fx.draw(lensCtx, pool, false);
     const k = lensPoofScale();
     lensCtx.setTransform(k, 0, 0, k, 0, 0);
@@ -827,6 +922,11 @@ async function boot(): Promise<void> {
       // A gap longer than 250 ms is a hidden tab or a stall, not a load figure.
       renderMs = lastRafMs > 0 && now - lastRafMs < 250 ? now - lastRafMs : 0;
       lastRafMs = now;
+      resGovernor.update(renderMs);
+      if (fpsBadge) {
+        fpsBadge.renderTick(now);
+        fpsBadge.update(now, resGovernor.scale, lens.canvas.width, lens.canvas.height, activeTracker?.delegate ?? '-', accessories.faceMetrics.yaw, accessories.faceMetrics.pitch);
+      }
       if (lowPowerOn) {
         lowPowerControls?.setActive(lowPower.update(renderMs));
         if (segmenter) segmenter.forceHalf = lowPower.active;
@@ -975,14 +1075,14 @@ async function boot(): Promise<void> {
       cameraDeviceId = info.deviceId;
     } catch (err) {
       console.warn('Camera switch failed', err);
-      controls.notify('Could not switch the camera.');
+      controls.notify('Could not switch the camera.', true);
       try {
         const info = await startCamera(video, { facing: previous });
         facing = info.facing;
         cameraDeviceId = info.deviceId;
       } catch (again) {
         console.warn('Could not restore the previous camera', again);
-        controls.notify('Camera lost. Reload the page to start it again.');
+        controls.notify('Camera lost. Reload the page to start it again.', true);
       }
     }
     cameraSwitch.setFacing(facing);
@@ -1026,12 +1126,14 @@ async function boot(): Promise<void> {
   const begin = async (): Promise<void> => {
     start.showLoading();
     try {
-      const [tracker, seg, cam] = await Promise.all([
+      // Let the loading text paint before any heavy work, so the page never looks hung.
+      await nextFrame();
+      // Only the face model is created up front (with the camera, in parallel). Hand, pose and the segmenter load
+      // later, one per macrotask, so Start mirror never blocks the UI for the sum of all model loads.
+      const [tracker, cam] = await Promise.all([
         Tracker.create(),
-        lens ? Segmenter.create().catch((err: unknown) => (console.warn('Segmenter unavailable', err), null)) : Promise.resolve(null),
         videoUrl ? startVideoFile(video, videoUrl).then(() => null) : startCamera(video, { facing }),
       ]);
-      segmenter = seg;
       activeTracker = tracker;
       if (cam) {
         facing = cam.facing;
@@ -1040,21 +1142,70 @@ async function boot(): Promise<void> {
         void listCameraIds().then((ids) => cameraSwitch.setVisible(canSwitchCamera(ids.length, false)));
       }
       applyMirror();
-      if (lens && !seg) controls.notify('Background cut-out unavailable: showing the whole frame.');
+      // Dock and chips are visible as soon as the camera runs, not after the optional models.
+      controls.show();
+      start.hide();
+      fitLens();
+      if (lens) {
+        void yieldToRender()
+          .then(() => Segmenter.create())
+          .then((seg) => {
+            segmenter = seg;
+          })
+          .catch((err: unknown) => {
+            console.warn('Segmenter unavailable', err);
+            controls.notify('Background cut-out unavailable: showing the whole frame.', true);
+          });
+      }
+      const needs = createNeeds();
+      const detectGate = new DetectGate(CONFIG.TRACK_BUDGET_MS);
+      const currentNeeds = (): TrackerNeeds => {
+        let shoulderItems = false;
+        for (const s of accessories.states) if (s.kind === 'collar') shoulderItems = true;
+        return trackerNeeds({ mode: lens && lensActive() ? 'lens' : 'puppet', shoulderItems, airOn, waveOn: fxOn }, needs);
+      };
+      /** Lens detection: face first, then segmentation, hands and pose each in a later macrotask so a pending render can run. */
+      const detectLens = async (now: number, n: TrackerNeeds): Promise<void> => {
+        const { ts, plan: p } = tracker.beginFrame(now, n);
+        tracker.detectFace(video, ts);
+        aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
+        latest = tracker.result;
+        fpsBadge?.detectTick(now);
+        const later = p.hand || p.pose;
+        trackVersion++; // face driven stickers and ink update now, hand and pose bump again when they finish
+        debug.update({ result: tracker.result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
+        if (segmenter) {
+          await yieldToRender();
+          if (segmenter.update(video, now, renderMs) && lens) lens.setMask(segmenter.mask, segmenter.width, segmenter.height);
+        }
+        if (p.hand) {
+          await yieldToRender();
+          tracker.detectHand(video, ts);
+        } else if (!n.hand) tracker.clearHands();
+        if (p.pose) {
+          await yieldToRender();
+          tracker.detectPose(video, ts);
+        } else if (!n.pose) tracker.clearPose();
+        if (later) trackVersion++;
+      };
       onVideoFrames(video, (now) => {
         if (hiddenTab) return; // no tracking work while the tab is hidden
         if (video.readyState < 2) return; // no stream (a failed camera switch), nothing to detect
-        const result = tracker.detect(video, now);
+        const n = currentNeeds();
+        if ((n.hand && !tracker.hasHand) || (n.pose && !tracker.hasPose)) void tracker.ensure(n);
+        if (lens && lensActive()) {
+          if (!detectGate.tryBegin(now)) return; // previous pass still running or over budget: skip, never queue
+          const t0 = performance.now();
+          detectLens(now, n)
+            .catch((err: unknown) => console.error(err))
+            .finally(() => detectGate.end(t0, performance.now()));
+          return;
+        }
+        const result = tracker.detect(video, now, n);
         aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
         latest = result;
         trackVersion++;
-        if (lens && lensActive()) {
-          if (segmenter) {
-            if (segmenter.update(video, now, renderMs)) lens.setMask(segmenter.mask, segmenter.width, segmenter.height);
-          }
-          debug.update({ result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
-          return;
-        }
+        fpsBadge?.detectTick(now);
         if (rig && rigActive()) {
           debug.update({ result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
           return;
@@ -1079,8 +1230,6 @@ async function boot(): Promise<void> {
         });
       });
       tracking = true;
-      controls.show();
-      start.hide();
       if (flagFromSearch(window.location.search, 'runway') === true) startRunway();
     } catch (err) {
       console.error(err);

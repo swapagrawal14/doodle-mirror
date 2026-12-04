@@ -1,7 +1,7 @@
 import { CONFIG } from '../config';
 import { landmarksToClip, meshUvs, paintTriangles, FACE_VERTEX_COUNT } from '../lens/face-mesh';
 import type { Landmark } from '../tracking/types';
-import { coverUv, defaultLensParams, featherHalfWidth, lensSize, passSize, type LensParams } from './lens-math';
+import { GLSL_VIDEO_U, coverUv, defaultLensParams, featherHalfWidth, inkWidthCanvasPx, passSize, wobbleFrame, wobbleSeed, type LensParams } from './lens-math';
 
 /**
  * Which layer `render` draws.
@@ -35,132 +35,229 @@ void main() {
   gl_Position = vec4(a_pos, 0.0, 1.0);
 }`;
 
-// Pass 1: mirrored camera frame -> Kuwahara filter (edge preserving, flat painted regions).
-const SMOOTH_FRAG = `#version 300 es
+/** GLSL float literal of a number. */
+function glf(n: number): string {
+  return Number.isInteger(n) ? n.toFixed(1) : String(n);
+}
+
+const C = CONFIG;
+const INK_RGB = `vec3(${C.LENS_INK_COLOR.map(glf).join(', ')})`;
+
+// Pass 1: mirrored camera frame -> small edge preserving bilateral (centre + 8 taps, range weight on luma).
+// It removes sensor noise and keeps edges, so the cel bands and the ink stay clean in bad light.
+export const BASE_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D u_video;
 uniform vec2 u_texel; // 1 / pass size
-uniform int u_radius;
 uniform float u_mirror; // 1 = selfie mirror (front camera), 0 = as the camera sees it
 in vec2 v_uv;
 out vec4 o;
 
-vec3 cam(vec2 uv) { return texture(u_video, vec2(u_mirror > 0.5 ? 1.0 - uv.x : uv.x, uv.y)).rgb; }
+// Mirrors videoSampleU(u, mirror) in lens-math.ts. The background image is never flipped (backgroundSampleU).
+${GLSL_VIDEO_U}
+vec3 cam(vec2 uv) { return texture(u_video, vec2(videoU(uv.x, u_mirror), uv.y)).rgb; }
 
 void main() {
-  if (u_radius < 1) { o = vec4(cam(v_uv), 1.0); return; }
-  vec3 mean[4];
-  vec3 sq[4];
-  for (int k = 0; k < 4; k++) { mean[k] = vec3(0.0); sq[k] = vec3(0.0); }
-  float n = float((u_radius + 1) * (u_radius + 1));
-  for (int j = 0; j <= 4; j++) {
-    if (j > u_radius) break;
-    for (int i = 0; i <= 4; i++) {
-      if (i > u_radius) break;
-      vec2 d = vec2(float(i), float(j)) * u_texel;
-      vec3 c0 = cam(v_uv + vec2(-d.x, -d.y));
-      vec3 c1 = cam(v_uv + vec2( d.x, -d.y));
-      vec3 c2 = cam(v_uv + vec2(-d.x,  d.y));
-      vec3 c3 = cam(v_uv + vec2( d.x,  d.y));
-      mean[0] += c0; sq[0] += c0 * c0;
-      mean[1] += c1; sq[1] += c1 * c1;
-      mean[2] += c2; sq[2] += c2 * c2;
-      mean[3] += c3; sq[3] += c3 * c3;
+  vec3 c = cam(v_uv);
+  float lc = dot(c, vec3(0.299, 0.587, 0.114));
+  vec3 sum = c;
+  float wsum = 1.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      if (i == 0 && j == 0) continue;
+      vec3 s = cam(v_uv + vec2(float(i), float(j)) * u_texel * 1.5);
+      float d = dot(s, vec3(0.299, 0.587, 0.114)) - lc;
+      float w = exp(-d * d * 60.0);
+      sum += s * w;
+      wsum += w;
     }
   }
-  vec3 best = vec3(0.0);
-  float bestVar = 1e9;
-  for (int k = 0; k < 4; k++) {
-    vec3 m = mean[k] / n;
-    vec3 v = sq[k] / n - m * m;
-    float s = v.r + v.g + v.b;
-    if (s < bestVar) { bestVar = s; best = m; }
-  }
-  o = vec4(best, 1.0);
+  o = vec4(sum / wsum, 1.0);
 }`;
 
-// Pass 2: XDoG ink from the smoothed frame. Blurred minus sharp luma is positive on thin dark lines.
-const INK_FRAG = `#version 300 es
+// Pass 2 (full output size): cel bands, warm skin, thick wobbling ink, then composite with the background by layer.
+// Paper grain and vignette are NOT here: they are the cached paper overlay (PAPER_FRAG).
+export const COMPOSE_FRAG = `#version 300 es
 precision highp float;
-uniform sampler2D u_smooth;
-uniform vec2 u_texel;
-uniform float u_threshold;
-uniform float u_gain;
-uniform float u_sharpness;
-in vec2 v_uv;
-out vec4 o;
-
-float luma(vec2 uv) { return dot(texture(u_smooth, uv).rgb, vec3(0.299, 0.587, 0.114)); }
-
-void main() {
-  float g1 = 0.0, g2 = 0.0, w1 = 0.0, w2 = 0.0;
-  for (int j = -3; j <= 3; j++) {
-    for (int i = -3; i <= 3; i++) {
-      vec2 p = vec2(float(i), float(j));
-      float r2 = dot(p, p);
-      float a = exp(-r2 / 2.0);          // sigma 1.0
-      float b = exp(-r2 / (2.0 * 2.56)); // sigma 1.6
-      float l = luma(v_uv + p * u_texel);
-      g1 += l * a; w1 += a;
-      g2 += l * b; w2 += b;
-    }
-  }
-  float dog = g2 / w2 - g1 / w1;
-  float t = 0.5 * (1.0 + tanh(u_sharpness * (dog * u_gain - u_threshold)));
-  o = vec4(clamp((t - 0.05) / 0.95, 0.0, 1.0), 0.0, 0.0, 1.0);
-}`;
-
-// Pass 3: quantise, saturate, ink, grain, then composite with the background by layer.
-const COMPOSE_FRAG = `#version 300 es
-precision highp float;
-uniform sampler2D u_smooth;
-uniform sampler2D u_ink;
+uniform sampler2D u_base;
 uniform sampler2D u_mask;
 uniform sampler2D u_bg;
 uniform vec4 u_bgFit; // scale xy, offset zw
 uniform vec2 u_size;  // output size in pixels
-uniform float u_levels;
+uniform float u_bands; // 3 or 4
+uniform vec4 u_tones; // flat tone per band, dark to light (unused entries repeat the last)
 uniform float u_saturation;
 uniform float u_inkStrength;
-uniform float u_grain;
+uniform float u_inkRadius; // half the ink width, in output pixels
+uniform float u_wobbleAmp; // output pixels
+uniform float u_wobbleSeed; // boil pattern, changes a few times a second
+uniform float u_skinWarm;
 uniform float u_feather; // half width of the mask smoothstep
 uniform int u_hasMask;
 uniform int u_hasBg;
 uniform int u_layer; // 0 composite, 1 background, 2 person
-uniform float u_mirror; // same as the smoothing pass: the mask comes from the unmirrored frame
+uniform float u_mirror; // same as the base pass: the mask comes from the unmirrored frame
 in vec2 v_uv;
 out vec4 o;
 
-float hash(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+const vec3 INK = ${INK_RGB};
+const vec3 LUMA_W = vec3(0.299, 0.587, 0.114);
+
+float hash21(vec2 p) { return fract(sin(p.x * 12.9898 + p.y * 78.233) * 43758.5453); }
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
 }
 
-vec3 doodle() {
-  vec3 c = texture(u_smooth, v_uv).rgb;
-  float l = dot(c, vec3(0.299, 0.587, 0.114));
-  c = clamp(vec3(l) + (c - vec3(l)) * u_saturation, 0.0, 1.0);
-  float n = max(u_levels, 2.0) - 1.0;
-  c = floor(c * n + 0.5) / n;
-  float ink = texture(u_ink, v_uv).r * u_inkStrength;
-  c = mix(c, vec3(0.07, 0.06, 0.09), ink);
-  // Static paper grain: tied to the pixel, not the frame, so it reads as paper and not as noise.
-  c += (hash(floor(v_uv * u_size)) - 0.5) * u_grain;
-  return clamp(c, 0.0, 1.0);
+// Mirrors wobbleOffset in lens-math.ts. Result in output pixels.
+vec2 wobble(vec2 uv) {
+  float aspect = u_size.x / u_size.y;
+  vec2 p = vec2(uv.x * aspect * ${glf(C.LENS_WOBBLE_FREQ)} + u_wobbleSeed * 37.7, uv.y * ${glf(C.LENS_WOBBLE_FREQ)} + u_wobbleSeed * 19.3);
+  return vec2(vnoise(p) - 0.5, vnoise(p + vec2(5.2, 1.3)) - 0.5) * 2.0 * u_wobbleAmp;
+}
+
+// The mask comes from the unmirrored frame: same videoU rule as cam() in the base pass.
+${GLSL_VIDEO_U}
+float maskAt(vec2 uv) {
+  float m = texture(u_mask, vec2(videoU(uv.x, u_mirror), uv.y)).r;
+  return smoothstep(0.5 - u_feather, 0.5 + u_feather, m);
+}
+
+float lumaAt(vec2 uv) { return dot(texture(u_base, uv).rgb, LUMA_W); }
+
+// Mirrors skinAmount in lens-math.ts.
+float skinAmount(vec3 c) {
+  if (!(c.r >= c.g && c.r >= c.b)) return 0.0;
+  float d = c.r - min(c.g, c.b);
+  if (d < 0.0001 || c.r < 0.0001) return 0.0;
+  float sat = d / c.r;
+  float hue = 60.0 * max(0.0, c.g - c.b) / d;
+  float hueW = 1.0 - smoothstep(35.0, 55.0, hue);
+  float satW = smoothstep(0.1, 0.2, sat) * (1.0 - smoothstep(0.55, 0.75, sat));
+  float valW = smoothstep(0.25, 0.4, c.r);
+  return hueW * satW * valW;
+}
+
+// Mirrors toneBand in lens-math.ts: flat bands with crisp edges (about ${glf(C.LENS_BAND_EDGE_PX)} output px wide).
+float toneBand(float l, float soft) {
+  int n = u_bands > 3.5 ? 4 : 3;
+  float tone = u_tones.x;
+  for (int k = 1; k < 4; k++) {
+    if (k >= n) break;
+    float e = float(k) / float(n);
+    tone += smoothstep(e - soft, e + soft, l) * (u_tones[k] - u_tones[k - 1]);
+  }
+  return tone;
+}
+
+// Mirrors celColour in lens-math.ts.
+vec3 celColour(vec3 base) {
+  float skin = skinAmount(base);
+  float sat = mix(u_saturation, min(u_saturation, ${glf(C.LENS_SKIN_MAX_SAT)}), skin);
+  float l0 = dot(base, LUMA_W);
+  vec3 c = max(vec3(l0) + (base - vec3(l0)) * sat, vec3(0.0));
+  float l = dot(c, LUMA_W);
+  float li = clamp((l - ${glf(C.LENS_LUMA_LO)}) / ${glf(C.LENS_LUMA_HI - C.LENS_LUMA_LO)}, 0.0, 1.0);
+  float soft = max(fwidth(li) * ${glf(C.LENS_BAND_EDGE_PX * 0.5)}, ${glf(C.LENS_BAND_MIN_SOFT)});
+  float tone = toneBand(li, soft);
+  tone += (max(tone, ${glf(C.LENS_SKIN_MIN_TONE)}) - tone) * skin;
+  float dark = 1.0 - smoothstep(${glf(C.LENS_DARK_LUMA - 0.02)}, ${glf(C.LENS_DARK_LUMA + 0.02)}, l);
+  tone *= 1.0 - dark * ${glf(1 - C.LENS_DARK_MUL)} * (1.0 - skin);
+  float mx = max(max(c.r, max(c.g, c.b)), 0.001);
+  float w = u_skinWarm * skin;
+  return clamp((c / mx) * tone * vec3(1.0 + w, 1.0, 1.0 - w), 0.0, 1.0);
 }
 
 void main() {
   vec3 bg = u_hasBg == 1 ? texture(u_bg, v_uv * u_bgFit.xy + u_bgFit.zw).rgb : vec3(0.1, 0.07, 0.15);
-  float a = 1.0;
-  if (u_hasMask == 1) {
-    float m = texture(u_mask, vec2(u_mirror > 0.5 ? 1.0 - v_uv.x : v_uv.x, v_uv.y)).r; // mask comes from the unmirrored frame
-    a = smoothstep(0.5 - u_feather, 0.5 + u_feather, m);
-  }
   if (u_layer == 1) { o = vec4(bg, 1.0); return; }
-  vec3 p = doodle();
-  if (u_layer == 2) { o = vec4(p * a, a); return; } // premultiplied
-  o = vec4(mix(bg, p, a), 1.0);
+
+  float a = 1.0;
+  if (u_hasMask == 1) a = maskAt(v_uv);
+
+  // Ink: luma edges of the smoothed frame and the person silhouette, sampled on a ring of radius u_inkRadius
+  // around a wobbled position. The line is about 2 * u_inkRadius = the ink width wide.
+  vec2 uvw = v_uv + wobble(v_uv) / u_size;
+  vec2 r = vec2(u_inkRadius) / u_size;
+  float l00 = lumaAt(uvw + vec2(-r.x, -r.y));
+  float l10 = lumaAt(uvw + vec2(0.0, -r.y));
+  float l20 = lumaAt(uvw + vec2(r.x, -r.y));
+  float l01 = lumaAt(uvw + vec2(-r.x, 0.0));
+  float l21 = lumaAt(uvw + vec2(r.x, 0.0));
+  float l02 = lumaAt(uvw + vec2(-r.x, r.y));
+  float l12 = lumaAt(uvw + vec2(0.0, r.y));
+  float l22 = lumaAt(uvw + vec2(r.x, r.y));
+  float gx = (l20 + 2.0 * l21 + l22) - (l00 + 2.0 * l01 + l02);
+  float gy = (l02 + 2.0 * l12 + l22) - (l00 + 2.0 * l10 + l20);
+  float inkL = smoothstep(${glf(C.LENS_INK_EDGE_LO)}, ${glf(C.LENS_INK_EDGE_HI)}, length(vec2(gx, gy)) * 0.25) * u_inkStrength;
+  float inkS = 0.0;
+  if (u_hasMask == 1) {
+    float m0 = maskAt(uvw);
+    float s = 0.0;
+    s = max(s, abs(maskAt(uvw + vec2(-r.x, -r.y)) - m0));
+    s = max(s, abs(maskAt(uvw + vec2(0.0, -r.y)) - m0));
+    s = max(s, abs(maskAt(uvw + vec2(r.x, -r.y)) - m0));
+    s = max(s, abs(maskAt(uvw + vec2(-r.x, 0.0)) - m0));
+    s = max(s, abs(maskAt(uvw + vec2(r.x, 0.0)) - m0));
+    s = max(s, abs(maskAt(uvw + vec2(-r.x, r.y)) - m0));
+    s = max(s, abs(maskAt(uvw + vec2(0.0, r.y)) - m0));
+    s = max(s, abs(maskAt(uvw + vec2(r.x, r.y)) - m0));
+    inkS = smoothstep(0.15, 0.5, s) * u_inkStrength;
+  }
+
+  vec3 cel = celColour(texture(u_base, v_uv).rgb);
+  // Outside the cut-out the person colour is ink, so the outline never shows the real room behind it.
+  cel = mix(INK, cel, a);
+  vec3 col = mix(cel, INK, max(inkL, inkS));
+  float a2 = max(a, inkS);
+  if (u_layer == 2) { o = vec4(col * a2, a2); return; } // premultiplied
+  o = vec4(mix(bg, col, a2), 1.0);
+}`;
+
+// Paper overlay, drawn once per size and look into a cached canvas: static grain (pixel noise plus soft fibres) and a
+// soft warm vignette, premultiplied. The 2D canvas then draws it over every frame with one drawImage.
+const PAPER_FRAG = `#version 300 es
+precision highp float;
+uniform vec2 u_size;
+uniform float u_grain;
+uniform float u_vignette;
+uniform float u_cell; // grain cell in output pixels
+uniform float u_fibre; // fibre noise size in output pixels
+in vec2 v_uv;
+out vec4 o;
+
+float hash21(vec2 p) { return fract(sin(p.x * 12.9898 + p.y * 78.233) * 43758.5453); }
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
+}
+
+void main() {
+  vec2 px = floor(v_uv * u_size);
+  // Mirrors grainValue in lens-math.ts.
+  float fine = hash21(floor(px / u_cell)) * 2.0 - 1.0;
+  float fibre = vnoise(vec2(px.x / u_fibre, px.y / (u_fibre * 3.0))) * 2.0 - 1.0;
+  float g = clamp(fine * 0.7 + fibre * 0.5, -1.0, 1.0);
+  float dist = length((v_uv - 0.5) * 2.0) / 1.41421356;
+  float av = u_vignette * smoothstep(${glf(C.LENS_VIGNETTE_START)}, ${glf(C.LENS_VIGNETTE_END)}, dist);
+  vec4 vig = vec4(vec3(${C.LENS_VIGNETTE_COLOR.map(glf).join(', ')}) * av, av);
+  float ga = abs(g) * u_grain;
+  vec3 gc = g > 0.0 ? vec3(${C.LENS_GRAIN_LIGHT.map(glf).join(', ')}) : vec3(${C.LENS_GRAIN_DARK.map(glf).join(', ')});
+  o = vec4(gc * ga, ga) + vig * (1.0 - ga);
 }`;
 
 // Face paint: the canonical-UV face mesh textured with the paint PNG. The texture is premultiplied on upload.
@@ -208,9 +305,10 @@ interface Program {
 }
 
 /**
- * Doodle Lens renderer (WebGL2). Camera frame -> Kuwahara smoothing and XDoG ink at `LENS_SCALE` -> quantise,
- * saturate, ink and grain at full lens size, composited over haunted.png through the segmentation mask.
- * The canvas never exceeds `LENS_MAX_HEIGHT` (720p). Throws if WebGL2 is missing.
+ * Doodle Lens renderer (WebGL2). Camera frame -> small bilateral at `passScale` -> cel bands, warm skin and wobbling
+ * ink at full lens size, composited over haunted.png through the segmentation mask. The paper grain and vignette
+ * overlay is drawn once into a cached canvas (`renderPaper`).
+ * The canvas size is set by `setOutputSize` (the caller uses `outputSize`). Throws if WebGL2 is missing.
  */
 export class LensRenderer {
   readonly canvas: HTMLCanvasElement;
@@ -224,16 +322,18 @@ export class LensRenderer {
   onContextChange: (() => void) | null = null;
 
   private readonly gl: WebGL2RenderingContext;
-  private smoothP: Program | null = null;
-  private inkP: Program | null = null;
+  private baseP: Program | null = null;
+  private paperP: Program | null = null;
   private composeP: Program | null = null;
   private vao: WebGLVertexArrayObject | null = null;
   private quad: WebGLBuffer | null = null;
   private videoTex: WebGLTexture | null = null;
   private maskTex: WebGLTexture | null = null;
   private bgTex: WebGLTexture | null = null;
-  private smooth: Target | null = null;
-  private ink: Target | null = null;
+  private base: Target | null = null;
+  private paperCanvas: HTMLCanvasElement | null = null;
+  private paperKey = '';
+  private readonly tones = new Float32Array(4);
   private hasMask = false;
   private maskH = 256;
   private bgImage: HTMLImageElement | null = null;
@@ -243,6 +343,10 @@ export class LensRenderer {
   private restoreFailed = false;
   private disposed = false;
   private prepared = false;
+  /** Backing pixels per css pixel of the canvas, set by the caller with setOutputSize (ink widths scale with it). */
+  pxScale = 1;
+  /** True once setOutputSize ran. */
+  private sizeSet = false;
   private paintGl: PaintGl | null = null;
   /** The `mirror` value the paint UV buffer was built for. */
   private paintUvMirror = true;
@@ -300,27 +404,35 @@ export class LensRenderer {
     this.hasMask = true;
   }
 
-  /** Runs the smoothing and ink passes for the current camera frame. Call once per frame before `render`. */
+  /**
+   * Sets the canvas backing size (see outputSize in lens-math.ts). `prepare` never resizes the canvas itself. Until this is
+   * called, `prepare` uses the video size.
+   */
+  setOutputSize(w: number, h: number): void {
+    const cw = Math.max(2, Math.round(w));
+    const ch = Math.max(2, Math.round(h));
+    this.sizeSet = true;
+    if (this.canvas.width !== cw || this.canvas.height !== ch) {
+      this.canvas.width = cw;
+      this.canvas.height = ch;
+    }
+  }
+
+  /** Runs the bilateral base pass for the current camera frame. Call once per frame before `render`. */
   prepare(video: HTMLVideoElement): void {
     if (this.contextLost || this.disposed) return;
     if (video.readyState < 2 || video.videoWidth === 0) return;
     const gl = this.gl;
-    const size = lensSize(video.videoWidth, video.videoHeight, CONFIG.LENS_MAX_HEIGHT);
-    if (this.canvas.width !== size.w || this.canvas.height !== size.h) {
-      this.canvas.width = size.w;
-      this.canvas.height = size.h;
-    }
+    if (!this.sizeSet) this.setOutputSize(video.videoWidth - (video.videoWidth % 2), video.videoHeight - (video.videoHeight % 2));
+    const size = { w: this.canvas.width, h: this.canvas.height };
     const ps = passSize(size.w, size.h, this.passScale);
-    if (!this.smooth || this.smooth.w !== ps.w || this.smooth.h !== ps.h) {
+    if (!this.base || this.base.w !== ps.w || this.base.h !== ps.h) {
       this.freeTargets();
-      this.smooth = this.makeTarget(ps.w, ps.h);
-      this.ink = this.makeTarget(ps.w, ps.h);
+      this.base = this.makeTarget(ps.w, ps.h);
     }
-    const smooth = this.smooth;
-    const ink = this.ink;
-    const smoothP = this.smoothP;
-    const inkP = this.inkP;
-    if (!ink || !smoothP || !inkP) return;
+    const base = this.base;
+    const baseP = this.baseP;
+    if (!baseP) return;
 
     gl.bindTexture(gl.TEXTURE_2D, this.videoTex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -328,33 +440,25 @@ export class LensRenderer {
 
     gl.bindVertexArray(this.vao);
     gl.disable(gl.BLEND);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, smooth.fbo);
-    gl.viewport(0, 0, smooth.w, smooth.h);
-    gl.useProgram(smoothP.prog);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, base.fbo);
+    gl.viewport(0, 0, base.w, base.h);
+    gl.useProgram(baseP.prog);
     this.bind(0, this.videoTex);
-    gl.uniform1i(smoothP.u.u_video, 0);
-    gl.uniform2f(smoothP.u.u_texel, 1 / smooth.w, 1 / smooth.h);
-    gl.uniform1f(smoothP.u.u_mirror, this.mirror ? 1 : 0);
-    gl.uniform1i(smoothP.u.u_radius, Math.round(Math.min(4, Math.max(0, this.params.smoothRadius))));
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, ink.fbo);
-    gl.useProgram(inkP.prog);
-    this.bind(0, smooth.tex);
-    gl.uniform1i(inkP.u.u_smooth, 0);
-    gl.uniform2f(inkP.u.u_texel, 1 / ink.w, 1 / ink.h);
-    gl.uniform1f(inkP.u.u_threshold, this.params.inkThreshold);
-    gl.uniform1f(inkP.u.u_gain, CONFIG.LENS_INK_GAIN);
-    gl.uniform1f(inkP.u.u_sharpness, CONFIG.LENS_INK_SHARPNESS);
+    gl.uniform1i(baseP.u.u_video, 0);
+    gl.uniform2f(baseP.u.u_texel, 1 / base.w, 1 / base.h);
+    gl.uniform1f(baseP.u.u_mirror, this.mirror ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.prepared = true;
   }
 
-  /** Draws one layer into `canvas`. See the layering note at the top of this file. */
-  render(layer: LensLayer = 'composite'): void {
+  /**
+   * Draws one layer into `canvas`. See the layering note at the top of this file. `nowMs` drives the ink boil: the wobble
+   * pattern changes `LENS_WOBBLE_HZ` times a second and is constant in between.
+   */
+  render(layer: LensLayer = 'composite', nowMs = 0): void {
     const c = this.composeP;
-    if (this.contextLost || this.disposed || !this.prepared || !c || !this.smooth || !this.ink) return;
+    if (this.contextLost || this.disposed || !this.prepared || !c || !this.base) return;
     const gl = this.gl;
     const w = this.canvas.width;
     const h = this.canvas.height;
@@ -364,21 +468,26 @@ export class LensRenderer {
     gl.disable(gl.BLEND);
     gl.useProgram(c.prog);
     gl.bindVertexArray(this.vao);
-    this.bind(0, this.smooth.tex);
-    this.bind(1, this.ink.tex);
-    this.bind(2, this.maskTex);
-    this.bind(3, this.bgTex);
-    gl.uniform1i(c.u.u_smooth, 0);
-    gl.uniform1i(c.u.u_ink, 1);
-    gl.uniform1i(c.u.u_mask, 2);
-    gl.uniform1i(c.u.u_bg, 3);
+    this.bind(0, this.base.tex);
+    this.bind(1, this.maskTex);
+    this.bind(2, this.bgTex);
+    gl.uniform1i(c.u.u_base, 0);
+    gl.uniform1i(c.u.u_mask, 1);
+    gl.uniform1i(c.u.u_bg, 2);
     const fit = coverUv(this.bgW, this.bgH, w, h);
     gl.uniform4f(c.u.u_bgFit, fit.sx, fit.sy, fit.ox, fit.oy);
     gl.uniform2f(c.u.u_size, w, h);
-    gl.uniform1f(c.u.u_levels, p.levels);
+    const bands = p.bands >= 3.5 ? 4 : 3;
+    const tones = CONFIG.LENS_BAND_TONES[bands];
+    for (let i = 0; i < 4; i++) this.tones[i] = tones[Math.min(i, tones.length - 1)];
+    gl.uniform1f(c.u.u_bands, bands);
+    gl.uniform4f(c.u.u_tones, this.tones[0], this.tones[1], this.tones[2], this.tones[3]);
     gl.uniform1f(c.u.u_saturation, p.saturation);
     gl.uniform1f(c.u.u_inkStrength, p.inkStrength);
-    gl.uniform1f(c.u.u_grain, p.grain);
+    gl.uniform1f(c.u.u_inkRadius, inkWidthCanvasPx(p.inkPx, this.pxScale) * 0.5);
+    gl.uniform1f(c.u.u_wobbleAmp, p.wobbleAmpPx * this.pxScale);
+    gl.uniform1f(c.u.u_wobbleSeed, wobbleSeed(wobbleFrame(nowMs, CONFIG.LENS_WOBBLE_HZ)));
+    gl.uniform1f(c.u.u_skinWarm, p.skinWarm);
     gl.uniform1f(c.u.u_feather, featherHalfWidth(p.featherPx, h, this.maskH));
     gl.uniform1i(c.u.u_hasMask, this.hasMask ? 1 : 0);
     gl.uniform1i(c.u.u_hasBg, this.bgImage ? 1 : 0);
@@ -387,6 +496,48 @@ export class LensRenderer {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /**
+   * The paper overlay (grain and vignette, premultiplied) at the current canvas size, in a cached 2D canvas. It is
+   * redrawn only when the canvas size, grain, vignette or pixel scale change, or after a context restore. Returns null
+   * until the lens can draw. This uses the WebGL canvas, so call it before `render` in a frame, never between a
+   * `render` and its `drawImage`.
+   */
+  renderPaper(): HTMLCanvasElement | null {
+    const pp = this.paperP;
+    if (this.contextLost || this.disposed || !pp) return null;
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    const p = this.params;
+    const key = `${w}x${h}:${p.grain}:${p.vignette}:${this.pxScale}`;
+    if (this.paperCanvas && this.paperKey === key) return this.paperCanvas;
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    gl.disable(gl.BLEND);
+    gl.useProgram(pp.prog);
+    gl.bindVertexArray(this.vao);
+    gl.uniform2f(pp.u.u_size, w, h);
+    gl.uniform1f(pp.u.u_grain, p.grain);
+    gl.uniform1f(pp.u.u_vignette, p.vignette);
+    gl.uniform1f(pp.u.u_cell, Math.max(1, Math.floor(this.pxScale)));
+    gl.uniform1f(pp.u.u_fibre, CONFIG.LENS_GRAIN_FIBRE_PX * this.pxScale);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (!this.paperCanvas) this.paperCanvas = document.createElement('canvas');
+    const pc = this.paperCanvas;
+    if (pc.width !== w || pc.height !== h) {
+      pc.width = w;
+      pc.height = h;
+    }
+    const ctx = pc.getContext('2d');
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(this.canvas, 0, 0);
+    this.paperKey = key;
+    return pc;
   }
 
   /** Sets the face paint texture and builds the paint GL objects on first call. Safe to call again to swap paints. */
@@ -443,7 +594,8 @@ export class LensRenderer {
     this.prepared = false;
     this.hasMask = false;
     // Every GL object died with the context. Drop the handles so nothing touches them (the images are kept to re-upload).
-    this.smooth = this.ink = null;
+    this.base = null;
+    this.paperKey = '';
     this.paintGl = null;
     this.onContextChange?.();
   };
@@ -451,7 +603,8 @@ export class LensRenderer {
   private readonly handleRestored = (): void => {
     try {
       // Rebuild everything: programs, buffers, textures, render targets (made on the next prepare) and the paint.
-      this.smooth = this.ink = null;
+      this.base = null;
+      this.paperKey = '';
       this.paintGl = null;
       this.hasMask = false;
       this.prepared = false;
@@ -468,19 +621,19 @@ export class LensRenderer {
 
   private initGl(): void {
     const gl = this.gl;
-    this.smoothP = this.link(SMOOTH_FRAG, ['u_video', 'u_texel', 'u_radius', 'u_mirror']);
-    this.inkP = this.link(INK_FRAG, ['u_smooth', 'u_texel', 'u_threshold', 'u_gain', 'u_sharpness']);
+    this.baseP = this.link(BASE_FRAG, ['u_video', 'u_texel', 'u_mirror']);
     this.composeP = this.link(COMPOSE_FRAG, [
-      'u_smooth', 'u_ink', 'u_mask', 'u_bg', 'u_bgFit', 'u_size', 'u_levels', 'u_saturation',
-      'u_inkStrength', 'u_grain', 'u_feather', 'u_hasMask', 'u_hasBg', 'u_layer', 'u_mirror',
+      'u_base', 'u_mask', 'u_bg', 'u_bgFit', 'u_size', 'u_bands', 'u_tones', 'u_saturation', 'u_inkStrength',
+      'u_inkRadius', 'u_wobbleAmp', 'u_wobbleSeed', 'u_skinWarm', 'u_feather', 'u_hasMask', 'u_hasBg', 'u_layer', 'u_mirror',
     ]);
+    this.paperP = this.link(PAPER_FRAG, ['u_size', 'u_grain', 'u_vignette', 'u_cell', 'u_fibre']);
     // One oversized triangle covers the screen.
     this.vao = gl.createVertexArray();
     this.quad = gl.createBuffer();
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    for (const p of [this.smoothP, this.inkP, this.composeP]) {
+    for (const p of [this.baseP, this.composeP, this.paperP]) {
       const loc = gl.getAttribLocation(p.prog, 'a_pos');
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
@@ -613,12 +766,12 @@ export class LensRenderer {
   }
 
   private freeTargets(): void {
-    for (const t of [this.smooth, this.ink]) {
-      if (!t) continue;
+    const t = this.base;
+    if (t) {
       this.gl.deleteTexture(t.tex);
       this.gl.deleteFramebuffer(t.fbo);
     }
-    this.smooth = this.ink = null;
+    this.base = null;
   }
 
   private freeGl(): void {
@@ -626,11 +779,11 @@ export class LensRenderer {
     this.freeTargets();
     this.freePaint();
     for (const t of [this.videoTex, this.maskTex, this.bgTex]) if (t) gl.deleteTexture(t);
-    for (const p of [this.smoothP, this.inkP, this.composeP]) if (p) gl.deleteProgram(p.prog);
+    for (const p of [this.baseP, this.composeP, this.paperP]) if (p) gl.deleteProgram(p.prog);
     if (this.quad) gl.deleteBuffer(this.quad);
     if (this.vao) gl.deleteVertexArray(this.vao);
     this.videoTex = this.maskTex = this.bgTex = null;
-    this.smoothP = this.inkP = this.composeP = null;
+    this.baseP = this.composeP = this.paperP = null;
     this.quad = null;
     this.vao = null;
   }

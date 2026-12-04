@@ -1,5 +1,6 @@
 import { CONFIG } from '../config';
 import type { ItemState } from '../lens/accessories';
+import { createSlices, sliceTransforms } from '../lens/perspective';
 import { coreItemIds, parseLensManifest, type LensItem, type LensManifest } from '../lens/costumes';
 
 const INK = '#120f17';
@@ -42,6 +43,8 @@ function buildSprite(img: HTMLImageElement, item: LensItem): Sprite {
 /** Loads assets/lens/lens.json and the item images (BASE_URL aware) and draws placed items on a 2D canvas. */
 export class Costumes {
   private readonly sprites = new Map<string, Sprite>();
+  /** Preallocated perspective slices, refilled for each tilted item. */
+  private readonly slices = createSlices(CONFIG.PERSPECTIVE_SLICES);
 
   private constructor(readonly manifest: LensManifest) {}
 
@@ -80,9 +83,85 @@ export class Costumes {
     const cos = Math.cos(p.rotation) * k;
     const sin = Math.sin(p.rotation) * k;
     ctx.globalAlpha = s.alpha;
-    ctx.setTransform(cos, sin, -sin, cos, p.x, p.y);
-    ctx.drawImage(sprite.canvas, -s.item.anchor[0] - sprite.pad, -s.item.anchor[1] - sprite.pad);
+    if (Math.abs(p.yaw) <= CONFIG.PERSPECTIVE_MIN_RAD && Math.abs(p.pitch) <= CONFIG.PERSPECTIVE_MIN_RAD) {
+      ctx.setTransform(cos, sin, -sin, cos, p.x, p.y);
+      ctx.drawImage(sprite.canvas, -s.item.anchor[0] - sprite.pad, -s.item.anchor[1] - sprite.pad);
+    } else {
+      this.drawTilted(ctx, s, sprite, k);
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
+  }
+
+  /**
+   * Perspective: the sprite is cut into vertical slices, each drawn as two clipped triangles whose affine maps hit the
+   * projected corners exactly, so slices meet without gaps. `k` is sprite px to lens px. Allocation free.
+   */
+  private drawTilted(ctx: CanvasRenderingContext2D, s: ItemState, sprite: Sprite, k: number): void {
+    const p = s.place;
+    const spW = sprite.width;
+    const spH = sprite.canvas.height;
+    const ax = (s.item.anchor[0] + sprite.pad) / spW;
+    const ay = (s.item.anchor[1] + sprite.pad) / spH;
+    const slices = this.slices;
+    sliceTransforms(p.yaw, p.pitch, ax, ay, spH / spW, slices);
+    const half = (spW * k) / 2; // half sprite width in lens px
+    const cr = Math.cos(p.rotation);
+    const sr = Math.sin(p.rotation);
+    for (let i = 0; i < slices.length; i++) {
+      const sl = slices[i];
+      const x0 = sl.sx * spW;
+      const x1 = (sl.sx + sl.sw) * spW;
+      // Triangle A: top left, top right, bottom left. Triangle B: top right, bottom right, bottom left.
+      this.drawTriangle(ctx, sprite, p.x, p.y, cr, sr, half, spW, spH, sl.a, sl.b, sl.c, sl.d, sl.e, sl.f, x0, 0, x1, 0, x0, spH);
+      this.drawTriangle(ctx, sprite, p.x, p.y, cr, sr, half, spW, spH, sl.a2, sl.b2, sl.c2, sl.d2, sl.e2, sl.f2, x1, 0, x1, spH, x0, spH);
+    }
+  }
+
+  /** Draws the sprite through the map (a..f, sprite fractions to half width units) clipped to a source triangle, grown by half a pixel. */
+  private drawTriangle(
+    ctx: CanvasRenderingContext2D,
+    sprite: Sprite,
+    px: number,
+    py: number,
+    cr: number,
+    sr: number,
+    half: number,
+    spW: number,
+    spH: number,
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+  ): void {
+    const ma = (half * a) / spW;
+    const mb = (half * b) / spW;
+    const mc = (half * c) / spH;
+    const md = (half * d) / spH;
+    const me = half * e;
+    const mf = half * f;
+    // Rotate by the roll about the anchor, then move to the anchor.
+    ctx.setTransform(cr * ma - sr * mb, sr * ma + cr * mb, cr * mc - sr * md, sr * mc + cr * md, px + cr * me - sr * mf, py + sr * me + cr * mf);
+    // Clip in source space, grown from the centroid by half a source px per unit so triangles overlap and no seam shows.
+    const cx = (x0 + x1 + x2) / 3;
+    const cy = (y0 + y1 + y2) / 3;
+    const g = 1 + 1 / Math.max(4, Math.abs(x1 - x0) + Math.abs(x2 - x0));
+    ctx.beginPath();
+    ctx.moveTo(cx + (x0 - cx) * g, cy + (y0 - cy) * g);
+    ctx.lineTo(cx + (x1 - cx) * g, cy + (y1 - cy) * g);
+    ctx.lineTo(cx + (x2 - cx) * g, cy + (y2 - cy) * g);
+    ctx.closePath();
+    ctx.save();
+    ctx.clip();
+    ctx.drawImage(sprite.canvas, 0, 0);
+    ctx.restore();
   }
 }

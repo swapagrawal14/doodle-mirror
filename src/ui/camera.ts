@@ -1,5 +1,5 @@
 import { classifyCameraError, type CameraErrorKind } from '../camera/errors';
-import { nextDeviceId, resolveFacing, videoConstraints, type CameraRequest, type Facing } from '../camera/facing';
+import { cameraAttempts, nextDeviceId, resolveFacing, type CameraRequest, type Facing } from '../camera/facing';
 
 export class CameraFailure extends Error {
   constructor(readonly kind: CameraErrorKind) {
@@ -21,13 +21,21 @@ function stopStream(video: HTMLVideoElement): void {
   video.loop = false;
 }
 
+/** Errors that more resolution rungs cannot fix: the user said no, or there is no camera. */
+const FATAL_CAMERA_ERRORS = new Set(['NotAllowedError', 'SecurityError', 'NotFoundError', 'PermissionDeniedError']);
+
+/** Tries 1280x720, 960x540 and 640x480 in turn. Permission and missing camera errors stop at once. */
 async function openStream(req: CameraRequest): Promise<MediaStream> {
-  try {
-    return await navigator.mediaDevices.getUserMedia({ video: videoConstraints(req), audio: false });
-  } catch (err) {
-    const name = err instanceof DOMException ? err.name : '';
-    throw new CameraFailure(classifyCameraError(name, window.isSecureContext));
+  let name = '';
+  for (const video of cameraAttempts(req)) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ video, audio: false });
+    } catch (err) {
+      name = err instanceof DOMException ? err.name : '';
+      if (FATAL_CAMERA_ERRORS.has(name)) break;
+    }
   }
+  throw new CameraFailure(classifyCameraError(name, window.isSecureContext));
 }
 
 /** Ids of the cameras the browser lists (labels and ids are only filled in after permission was given). */
@@ -41,7 +49,7 @@ export async function listCameraIds(): Promise<string[]> {
 }
 
 /**
- * Starts a camera (640x480 ideal) on a hidden video element, stopping any stream already on it. `req.facing` asks for the
+ * Starts a camera (1280x720 ideal, falling back to 960x540 then 640x480, 30 fps) on a hidden video element, stopping any stream already on it. `req.facing` asks for the
  * front or back camera; `req.deviceId` picks an exact one. When the other facing mode comes back as the same device
  * (browsers that ignore facingMode), `avoidDeviceId` makes it cycle to the next camera instead.
  */

@@ -54,9 +54,11 @@ export class SegmentGovernor {
  */
 export class FrameGate {
   forceHalf = false;
+  /** Doodle Lens: never faster than every 2nd frame, independent of `forceHalf` (low power). */
+  minHalf = false;
   private forced = 0;
 
   allow(governed: boolean): boolean {
-    return this.forceHalf ? this.forced++ % 2 === 0 : governed;
+    return this.forceHalf || this.minHalf ? this.forced++ % 2 === 0 : governed;
   }
 }

@@ -22,8 +22,8 @@ export interface ControlBar {
   /** remainingS is the countdown while recording. */
   setRecording(active: boolean, remainingS?: number): void;
   setRecordAvailable(available: boolean): void;
-  /** Polite status message (for example "No microphone: recording without sound"). */
-  notify(text: string): void;
+  /** Polite status message (for example "No microphone: recording without sound"). `error` uses the error colours. */
+  notify(text: string, error?: boolean): void;
   /** Shows a download link for a finished clip. */
   offerDownload(blob: Blob, filename: string): void;
 }
@@ -175,8 +175,9 @@ export function createControlBar(parent: HTMLElement, manifest: Manifest, h: Con
     setRecordAvailable(available) {
       record.hidden = !available;
     },
-    notify(text) {
+    notify(text, error = false) {
       status.textContent = text;
+      status.classList.toggle('error', error);
     },
     offerDownload(blob, filename) {
       if (objectUrl) URL.revokeObjectURL(objectUrl);

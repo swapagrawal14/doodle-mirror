@@ -1,3 +1,5 @@
+import { mirrorX } from '../camera/facing';
+
 export interface Landmark {
   x: number;
   y: number;
@@ -12,6 +14,9 @@ export interface HandResult {
 export interface FaceResult {
   landmarks: Landmark[]; // 478, x mirrored
   blendshapes: Map<string, number>;
+  /** Facial transformation matrix (4x4, column major) of the last face result. Valid only while `hasMatrix` is true. */
+  matrix: Float32Array;
+  hasMatrix: boolean;
 }
 
 /** Reused every frame: do not keep references across frames. */
@@ -41,11 +46,11 @@ export function createTrackingResult(): TrackingResult {
     hands: Array.from({ length: MAX_HANDS }, () => ({ landmarks: makeLandmarks(HAND_LANDMARK_COUNT) })),
     handCount: 0,
     hasFace: false,
-    face: { landmarks: makeLandmarks(FACE_LANDMARK_COUNT), blendshapes: new Map() },
+    face: { landmarks: makeLandmarks(FACE_LANDMARK_COUNT), blendshapes: new Map(), matrix: new Float32Array(16), hasMatrix: false },
   };
 }
 
-interface RawLandmark {
+export interface RawLandmark {
   x: number;
   y: number;
   z: number;
@@ -58,7 +63,7 @@ export function copyMirrored(src: readonly RawLandmark[], dst: Landmark[], mirro
   for (let i = 0; i < n; i++) {
     const s = src[i];
     const d = dst[i];
-    d.x = mirror ? 1 - s.x : s.x;
+    d.x = mirrorX(s.x, mirror);
     d.y = s.y;
     d.z = s.z;
     d.visibility = s.visibility ?? 1;
