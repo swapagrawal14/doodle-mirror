@@ -49,7 +49,7 @@ const MCP: Pt[] = [
   [-0.09, -0.27],
 ];
 
-function handPoints(shape: HandShape): Pt[] {
+export function handPoints(shape: HandShape): Pt[] {
   const pts: Pt[] = Array.from({ length: 21 }, () => [0, 0] as Pt);
   const extendedFinger = [shape === 'open' || shape === 'index', shape === 'open', shape === 'open', shape === 'open'];
   for (let f = 0; f < 4; f++) {

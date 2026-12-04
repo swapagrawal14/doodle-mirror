@@ -13,6 +13,10 @@ const L_WRIST = 15;
 const R_WRIST = 16;
 const L_THUMB = 21;
 const R_THUMB = 22;
+// Face mesh indices used by the close-up fallback.
+const FACE_NOSE_TIP = 1;
+const FACE_LEFT_EDGE = 234;
+const FACE_RIGHT_EDGE = 454;
 
 export interface HandFeatures {
   /** thumb, index, middle, ring, pinky */
@@ -45,6 +49,10 @@ export interface ArmFeatures {
 
 export interface PoseFeatures {
   valid: boolean;
+  /** True when shoulders were not usable and features come from the face and hand landmarks. */
+  closeUp: boolean;
+  /** True when a wrist or palm is over the face (mouth blendshapes are unreliable). */
+  faceCovered: boolean;
   faceW: number;
   noseX: number;
   noseY: number;
@@ -74,7 +82,7 @@ function createArm(): ArmFeatures {
 }
 
 export function createPoseFeatures(): PoseFeatures {
-  return { valid: false, faceW: P.FACE_WIDTH_DEFAULT, noseX: 0, noseY: 0, left: createArm(), right: createArm() };
+  return { valid: false, closeUp: false, faceCovered: false, faceW: P.FACE_WIDTH_DEFAULT, noseX: 0, noseY: 0, left: createArm(), right: createArm() };
 }
 
 /** Finger tip and pip indices in the hand landmark set (index, middle, ring, pinky). */
@@ -88,11 +96,12 @@ const FINGER_PIPS = [6, 10, 14, 18];
 export class FeatureExtractor {
   private readonly out = createPoseFeatures();
   private readonly history = [new Float32Array(CONFIG.WRIST_HISTORY_FRAMES), new Float32Array(CONFIG.WRIST_HISTORY_FRAMES)];
-  private historyCount = 0;
+  private readonly historyCount = [0, 0];
   private historyHead = 0;
 
   reset(): void {
-    this.historyCount = 0;
+    this.historyCount[0] = 0;
+    this.historyCount[1] = 0;
     this.historyHead = 0;
   }
 
@@ -100,14 +109,18 @@ export class FeatureExtractor {
   compute(result: TrackingResult, aspect: number): PoseFeatures {
     const out = this.out;
     out.valid = false;
-    if (!result.hasPose) {
-      this.reset();
-      return out;
-    }
+    out.closeUp = false;
+    out.faceCovered = false;
     const pose = result.pose;
     const ls = pose[L_SHOULDER];
     const rs = pose[R_SHOULDER];
-    if (ls.visibility < P.MIN_SHOULDER_VISIBILITY || rs.visibility < P.MIN_SHOULDER_VISIBILITY) {
+    const shouldersVisible =
+      result.hasPose &&
+      ls.visibility >= P.MIN_SHOULDER_VISIBILITY &&
+      rs.visibility >= P.MIN_SHOULDER_VISIBILITY;
+    if (!shouldersVisible) {
+      // Selfie close-up: head only. Fall back to face + hand landmarks when the face is tracked.
+      if (result.hasFace) return this.computeCloseUp(result, aspect);
       this.reset();
       return out;
     }
@@ -130,29 +143,101 @@ export class FeatureExtractor {
     this.fillArm(out.right, pose, R_SHOULDER, R_ELBOW, R_WRIST, R_THUMB, mx, my, sw, aspect);
     this.assignHands(result, aspect, mx, my, sw);
 
-    // History is pushed after the arms are filled so it includes this frame.
-    const slot = this.historyHead;
-    this.history[0][slot] = out.left.wx;
-    this.history[1][slot] = out.right.wx;
-    this.historyHead = (slot + 1) % CONFIG.WRIST_HISTORY_FRAMES;
-    if (this.historyCount < CONFIG.WRIST_HISTORY_FRAMES) this.historyCount++;
-    out.left.xRange = this.range(0);
-    out.right.xRange = this.range(1);
+    this.pushHistory(true, true);
+    this.setFaceCovered();
 
     out.valid = true;
     return out;
   }
 
+  /** Head-only frame: estimate the shoulder frame from face width, then use hands for the arms. */
+  private computeCloseUp(result: TrackingResult, aspect: number): PoseFeatures {
+    const out = this.out;
+    const lm = result.face.landmarks;
+    const nose = lm[FACE_NOSE_TIP];
+    const fw = Math.hypot((lm[FACE_LEFT_EDGE].x - lm[FACE_RIGHT_EDGE].x) * aspect, lm[FACE_LEFT_EDGE].y - lm[FACE_RIGHT_EDGE].y);
+    const sw = fw * P.CLOSEUP_SHOULDER_PER_FACE;
+    if (sw < 1e-4) {
+      this.reset();
+      return out;
+    }
+    const mx = nose.x;
+    const my = nose.y + fw * P.CLOSEUP_SHOULDER_DROP_FACES;
+    out.closeUp = true;
+    out.noseX = 0;
+    out.noseY = (nose.y - my) / sw;
+    out.faceW = 1 / P.CLOSEUP_SHOULDER_PER_FACE;
+
+    // Arms start as hanging out of frame; hands then claim the side they are on.
+    this.hangArm(out.left, -0.5);
+    this.hangArm(out.right, 0.5);
+    for (let h = 0; h < result.handCount; h++) {
+      const hl = result.hands[h].landmarks;
+      const hx = ((hl[0].x - mx) * aspect) / sw;
+      let arm = hx < 0 ? out.left : out.right;
+      if (arm.hasHand) arm = arm === out.left ? out.right : out.left;
+      if (arm.hasHand) continue;
+      arm.hasHand = true;
+      arm.wx = hx;
+      arm.wy = (hl[0].y - my) / sw;
+      arm.ex = arm.wx;
+      arm.ey = arm.wy;
+      const sx = arm === out.left ? -0.5 : 0.5;
+      arm.extension = Math.hypot(arm.wx - sx, arm.wy);
+      arm.aboveNose = out.noseY - arm.wy;
+      arm.faceDist = Math.hypot(arm.wx - out.noseX, arm.wy - out.noseY) / out.faceW;
+      this.fillHand(arm, hl, aspect, mx, my, sw);
+    }
+    this.pushHistory(out.left.hasHand, out.right.hasHand);
+    this.setFaceCovered();
+    out.valid = true;
+    return out;
+  }
+
+  private hangArm(arm: ArmFeatures, sx: number): void {
+    arm.hasHand = false;
+    arm.wx = sx;
+    arm.wy = 1.6;
+    arm.ex = sx;
+    arm.ey = 0.8;
+    arm.extension = 1.6;
+    arm.aboveNose = this.out.noseY - arm.wy;
+    arm.faceDist = Math.hypot(arm.wx - this.out.noseX, arm.wy - this.out.noseY) / this.out.faceW;
+    arm.palmFaceDist = arm.faceDist;
+    arm.poseThumbAbove = 0;
+  }
+
+  private setFaceCovered(): void {
+    const { left, right } = this.out;
+    const d = Math.min(left.faceDist, left.palmFaceDist, right.faceDist, right.palmFaceDist);
+    this.out.faceCovered = d < P.FACE_COVERED_DIST;
+  }
+
+  /** Pushes this frame's wrist x. A side without data is cleared so stale values never read as motion. */
+  private pushHistory(left: boolean, right: boolean): void {
+    const slot = this.historyHead;
+    this.history[0][slot] = this.out.left.wx;
+    this.history[1][slot] = this.out.right.wx;
+    this.historyHead = (slot + 1) % CONFIG.WRIST_HISTORY_FRAMES;
+    const max = CONFIG.WRIST_HISTORY_FRAMES;
+    this.historyCount[0] = left ? Math.min(this.historyCount[0] + 1, max) : 0;
+    this.historyCount[1] = right ? Math.min(this.historyCount[1] + 1, max) : 0;
+    this.out.left.xRange = this.range(0);
+    this.out.right.xRange = this.range(1);
+  }
+
   private range(side: 0 | 1): number {
     const h = this.history[side];
+    const n = this.historyCount[side];
+    const size = CONFIG.WRIST_HISTORY_FRAMES;
     let lo = Infinity;
     let hi = -Infinity;
-    for (let i = 0; i < this.historyCount; i++) {
-      const v = h[i];
+    for (let i = 1; i <= n; i++) {
+      const v = h[(this.historyHead - i + size) % size];
       if (v < lo) lo = v;
       if (v > hi) hi = v;
     }
-    return this.historyCount > 1 ? hi - lo : 0;
+    return n > 1 ? hi - lo : 0;
   }
 
   private fillArm(

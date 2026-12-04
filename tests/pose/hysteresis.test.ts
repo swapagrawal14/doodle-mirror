@@ -37,8 +37,8 @@ describe('Hysteresis', () => {
   it('never flips on jitter that does not hold for CONFIRM_FRAMES', () => {
     const h = new Hysteresis();
     for (let i = 0; i < 200; i++) {
-      // Wave wins for 5 frames (one short of confirm), then idle for 1.
-      const s = i % 6 === 5 ? idleScores() : scores('wave');
+      // Wave wins for one frame short of confirm, then idle for 1.
+      const s = i % CONFIG.CONFIRM_FRAMES === CONFIG.CONFIRM_FRAMES - 1 ? idleScores() : scores('wave');
       expect(h.update(s).changed).toBe(false);
     }
     expect(h.current).toBe('idle');
