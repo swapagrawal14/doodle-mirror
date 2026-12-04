@@ -297,11 +297,34 @@ export const CONFIG = {
   FOREHEAD_WIDTH_PER_FACE: 1.0,
   FOREHEAD_DROP_FACES: 0.12,
   /** One Euro filter for accessory placement (x, y, width in lens px; rotation in radians). */
-  ACCESSORY_MIN_CUTOFF: 1.2,
-  ACCESSORY_BETA: 0.01,
+  ACCESSORY_MIN_CUTOFF: 1.6,
+  ACCESSORY_BETA: 0.05,
   ACCESSORY_D_CUTOFF: 1.0,
   /** Accessories fade in and out over this time, ms (face found or lost, fangs gate). */
   ACCESSORY_FADE_MS: 150,
+  /** Face lost: keep drawing the last placement for this long, then fade out over ACCESSORY_LOST_FADE_MS. */
+  ACCESSORY_LOST_HOLD_MS: 150,
+  ACCESSORY_LOST_FADE_MS: 250,
+  /** Head orientation limits (radians) and the One Euro filter of yaw and pitch. */
+  HEAD_MAX_YAW: (50 * Math.PI) / 180,
+  HEAD_MAX_PITCH: (35 * Math.PI) / 180,
+  HEAD_MIN_CUTOFF: 1.2,
+  HEAD_BETA: 0.02,
+  /** Landmark fallback: nose tip height between the eye line (0) and the chin (1) when the head is level. Not device tested. */
+  HEAD_PITCH_NEUTRAL_T: 0.45,
+  /** Landmark fallback: radians of pitch per unit of nose height change (fraction of eye line to chin). */
+  HEAD_PITCH_GAIN: 1.6,
+  /** Sticker perspective: focal length in sticker half widths, slices per sticker, and the angle below which no slicing is done. */
+  PERSPECTIVE_FOCAL: 3,
+  PERSPECTIVE_SLICES: 10,
+  PERSPECTIVE_MIN_RAD: (1.5 * Math.PI) / 180,
+  /** How much of the head yaw and pitch each sticker kind follows (the collar rides lower on the neck). */
+  YAW_WEIGHT: { hat: 1, hood: 1, clip: 1, clipRight: 1, forehead: 1, collar: 0.6, fangs: 0.8 } as Readonly<Record<string, number>>,
+  /** Hats shift sideways with yaw by this many face widths per radian of yaw. */
+  HAT_YAW_SHIFT_FACES: 0.12,
+  /** Fang anchor: weights of the inner (82, 13, 312) and outer (37, 0, 267) upper lip landmarks. */
+  FANG_LIP_INNER: 0.7,
+  FANG_LIP_OUTER: 0.3,
   /** Ink outline drawn around each accessory sprite, as a fraction of the sprite width. */
   ACCESSORY_OUTLINE: 0.012,
   /** Pass scale used while the frame governor has dropped segmentation to every 2nd frame (the loop is slow). */
