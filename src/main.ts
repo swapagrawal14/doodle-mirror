@@ -33,13 +33,14 @@ import { BodyClipState, aboveNeckQuad, clipWeight, isClipKind } from './lens/bod
 import { addLensSliders } from './ui/lens-sliders';
 import { FeatureExtractor } from './tracking/features';
 import { CONFIG } from './config';
-import { DetectGate, createNeeds, trackerNeeds, type TrackerNeeds } from './tracking/schedule';
+import { DetectGate, createNeeds, formatModels, trackerNeeds, type TrackerNeeds } from './tracking/schedule';
 import { Tracker } from './tracking/tracker';
 import type { TrackingResult } from './tracking/types';
 import { CameraFailure, listCameraIds, onVideoFrames, startCamera, startVideoFile } from './ui/camera';
 import { createControlBar } from './ui/controls';
 import { createDebugOverlay } from './ui/debug';
 import { createFpsBadge } from './ui/fps-badge';
+import { lutId } from './lens/color-lut';
 import { createAirControls } from './ui/air-controls';
 import { createFxToggle } from './ui/fx-controls';
 import { FxSprites } from './render/fx';
@@ -235,6 +236,10 @@ async function boot(): Promise<void> {
   const layout = computeLayout(manifest.canvas);
   /** The costume chosen in the UI. In lens mode it picks the accessory set. */
   let activeSkin: CostumeId = 'default';
+  /** Current Look, for the debug badge. */
+  let lookId: string = CONFIG.LENS_DEFAULT_LOOK;
+  /** Models scheduled this frame, for the debug badge. */
+  let modelsNow = '';
   /** The skin currently loaded into the puppet rig or legacy character. */
   let puppetSkin: SkinId = 'default';
   let swapToken = 0;
@@ -322,6 +327,7 @@ async function boot(): Promise<void> {
     const l = lens;
     const applyLook = (id: ReturnType<typeof resolveIntensity>): void => {
       Object.assign(l.params, presetFor(id));
+      lookId = id;
     };
     const initialLook = resolveIntensity(window.location.search, lookStorage);
     applyLook(initialLook);
@@ -1087,7 +1093,11 @@ async function boot(): Promise<void> {
       resGovernor.update(renderMs);
       if (fpsBadge) {
         fpsBadge.renderTick(now);
-        fpsBadge.update(now, resGovernor.scale, lens.canvas.width, lens.canvas.height, activeTracker?.delegate ?? '-', accessories.faceMetrics.yaw, accessories.faceMetrics.pitch);
+        fpsBadge.update(now, resGovernor.scale, lens.canvas.width, lens.canvas.height, activeTracker?.delegate ?? '-', accessories.faceMetrics.yaw, accessories.faceMetrics.pitch, {
+          look: lookId,
+          lut: lutId(activeSkin),
+          models: modelsNow,
+        });
       }
       if (lowPowerOn) {
         lowPowerControls?.setActive(lowPower.update(renderMs));
@@ -1345,9 +1355,12 @@ async function boot(): Promise<void> {
       const currentNeeds = (): TrackerNeeds => {
         let shoulderItems = false;
         for (const s of accessories.states) if (needsBodyAnchors(s.kind)) shoulderItems = true;
-        return trackerNeeds({ mode: lens && lensActive() ? 'lens' : 'puppet', shoulderItems, airOn, waveOn: fxOn }, needs);
+        trackerNeeds({ mode: lens && lensActive() ? 'lens' : 'puppet', shoulderItems, airOn, waveOn: fxOn, clean: lens !== null && lens.params.clean > 0.5 }, needs);
+        if (fpsBadge) modelsNow = formatModels(needs, segmenter !== null);
+        return needs;
       };
       /** Lens detection: face first, then segmentation, hands and pose each in a later macrotask so a pending render can run. */
+      let maskSkipped = false;
       const detectLens = async (now: number, n: TrackerNeeds): Promise<void> => {
         const { ts, plan: p } = tracker.beginFrame(now, n);
         tracker.detectFace(video, ts);
@@ -1357,9 +1370,13 @@ async function boot(): Promise<void> {
         const later = p.hand || p.pose;
         trackVersion++; // face driven stickers and ink update now, hand and pose bump again when they finish
         debug.update({ result: tracker.result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
-        if (segmenter) {
+        if (segmenter && n.segment) {
           await yieldToRender();
           if (segmenter.update(video, now, renderMs) && lens) lens.setMask(segmenter.mask, segmenter.width, segmenter.height);
+          maskSkipped = false;
+        } else if (segmenter && !maskSkipped) {
+          maskSkipped = true; // Clean without body items: drop the old mask once, the whole frame shows
+          lens?.setMask(null, 0, 0);
         }
         if (p.hand) {
           await yieldToRender();

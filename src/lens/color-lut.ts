@@ -24,6 +24,11 @@ export function selectLut(costumeId: string | null | undefined): Lut {
   return (costumeId && Object.prototype.hasOwnProperty.call(COSTUME_LUTS, costumeId) ? COSTUME_LUTS[costumeId] : null) ?? NEUTRAL_LUT;
 }
 
+/** Name of the grade `selectLut` returns, for the debug badge: the costume id, or "neutral". */
+export function lutId(costumeId: string | null | undefined): string {
+  return selectLut(costumeId) === NEUTRAL_LUT ? 'neutral' : (costumeId as string);
+}
+
 const c01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /** Grades one channel value in 0..1. Mirrors `grade` in the shader. */

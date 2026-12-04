@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../../src/config';
-import { COSTUME_LUTS, LutFader, NEUTRAL_LUT, applyLut, selectLut } from '../../src/lens/color-lut';
+import { COSTUME_LUTS, LutFader, NEUTRAL_LUT, applyLut, lutId, selectLut } from '../../src/lens/color-lut';
 import { faceRegions } from '../../src/lens/face-regions';
 import { REGION_FLOATS, bloomAmount, cleanVignette, skinSmoothWeight } from '../../src/render/lens-math';
 
@@ -136,5 +136,13 @@ describe('clean look maths', () => {
     expect(bloomAmount([])).toBe(0);
     expect(bloomAmount([1, 1, 1, 1, 1, 1, 1, 1])).toBeCloseTo(CONFIG.CLEAN_BLOOM, 6);
     expect(bloomAmount([0.9, 0.9])).toBeGreaterThan(bloomAmount([0.8, 0.8]));
+  });
+});
+
+describe('lutId', () => {
+  it('names the grade or neutral', () => {
+    expect(lutId('vampire')).toBe('vampire');
+    expect(lutId('default')).toBe('neutral');
+    expect(lutId(null)).toBe('neutral');
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DetectGate, plan, trackerNeeds } from '../../src/tracking/schedule';
+import { DetectGate, formatModels, plan, trackerNeeds } from '../../src/tracking/schedule';
 
 const lens = { mode: 'lens' as const, shoulderItems: false, airOn: false, waveOn: false };
 
@@ -91,5 +91,41 @@ describe('DetectGate', () => {
     g.tryBegin(0);
     g.end(0, 40);
     expect(g.tryBegin(41)).toBe(true);
+  });
+});
+
+describe('segmenter need', () => {
+  it('runs in the cartoon looks and in puppet mode', () => {
+    expect(trackerNeeds(lens).segment).toBe(true);
+    expect(trackerNeeds({ ...lens, clean: false }).segment).toBe(true);
+    expect(trackerNeeds({ ...lens, mode: 'puppet', clean: true }).segment).toBe(true);
+  });
+  it('is skipped in Clean when no body item needs the mask', () => {
+    expect(trackerNeeds({ ...lens, clean: true }).segment).toBe(false);
+  });
+  it('runs in Clean with a body item (collar or ribcage)', () => {
+    expect(trackerNeeds({ ...lens, clean: true, shoulderItems: true }).segment).toBe(true);
+  });
+  it('Clean keeps face on, pose off and hands off by default', () => {
+    const n = trackerNeeds({ ...lens, clean: true });
+    expect([n.face, n.pose, n.hand]).toEqual([true, false, false]);
+  });
+  it('hands stay on for the wave trigger and for Air in Clean', () => {
+    expect(trackerNeeds({ ...lens, clean: true, waveOn: true }).hand).toBe(true);
+    expect(trackerNeeds({ ...lens, clean: true, airOn: true }).hand).toBe(true);
+  });
+  it('face every frame, hands and pose never both on frames without need', () => {
+    const n = trackerNeeds({ ...lens, clean: true, shoulderItems: true });
+    const faces = Array.from({ length: 6 }, (_, f) => plan(f, n, 2).face);
+    expect(faces.every(Boolean)).toBe(true);
+  });
+});
+
+describe('formatModels', () => {
+  it('lists the scheduled models', () => {
+    expect(formatModels(trackerNeeds({ ...lens, clean: true }))).toBe('face');
+    expect(formatModels(trackerNeeds(lens))).toBe('face seg');
+    expect(formatModels(trackerNeeds({ ...lens, shoulderItems: true, airOn: true }))).toBe('face seg pose hand');
+    expect(formatModels(trackerNeeds(lens), false)).toBe('face');
   });
 });

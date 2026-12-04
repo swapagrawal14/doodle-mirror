@@ -9,11 +9,15 @@ export interface NeedsInput {
   airOn: boolean;
   /** The wave trigger (fx flag) is on. */
   waveOn: boolean;
+  /** The Clean look is active (it uses the person mask only to clip body items). */
+  clean?: boolean;
 }
 
 export interface TrackerNeeds {
   mode: TrackMode;
   face: boolean;
+  /** Person segmenter. Runs every 2nd frame in lens mode; skipped in Clean when no body item needs the mask. */
+  segment: boolean;
   pose: boolean;
   hand: boolean;
 }
@@ -25,17 +29,30 @@ export interface FramePlan {
 }
 
 export function createNeeds(): TrackerNeeds {
-  return { mode: 'puppet', face: true, pose: true, hand: true };
+  return { mode: 'puppet', face: true, segment: true, pose: true, hand: true };
 }
 
 export function createPlan(): FramePlan {
   return { face: true, pose: false, hand: false };
 }
 
-/** Lens: face always, pose only for shoulder items, hands only for Air Doodle or the wave trigger. Puppet: everything. */
+/** Names of the models scheduled, for the debug badge, e.g. "face seg". `segAvailable` false drops "seg". */
+export function formatModels(n: TrackerNeeds, segAvailable = true): string {
+  const parts = ['face'];
+  if (n.segment && segAvailable) parts.push('seg');
+  if (n.pose) parts.push('pose');
+  if (n.hand) parts.push('hand');
+  return parts.join(' ');
+}
+
+/**
+ * Lens: face always, pose only for shoulder items, hands only for Air Doodle or the wave trigger, the segmenter always
+ * except in Clean without body items (the mask only clips those there). Puppet: everything.
+ */
 export function trackerNeeds(input: NeedsInput, out: TrackerNeeds = createNeeds()): TrackerNeeds {
   out.mode = input.mode;
   out.face = true;
+  out.segment = !(input.mode === 'lens' && input.clean === true && !input.shoulderItems);
   if (input.mode === 'puppet') {
     out.pose = true;
     out.hand = true;
