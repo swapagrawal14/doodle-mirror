@@ -297,8 +297,8 @@ export const CONFIG = {
   FOREHEAD_WIDTH_PER_FACE: 1.0,
   FOREHEAD_DROP_FACES: 0.12,
   /** One Euro filter for accessory placement (x, y, width in lens px; rotation in radians). */
-  ACCESSORY_MIN_CUTOFF: 1.6,
-  ACCESSORY_BETA: 0.05,
+  ACCESSORY_MIN_CUTOFF: 1.4,
+  ACCESSORY_BETA: 0.04,
   ACCESSORY_D_CUTOFF: 1.0,
   /** Accessories fade in and out over this time, ms (face found or lost, fangs gate). */
   ACCESSORY_FADE_MS: 150,

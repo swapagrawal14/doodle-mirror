@@ -14,3 +14,14 @@ describe('stepFade', () => {
     expect(stepFade(0.4, 1, 10, 0)).toBe(1);
   });
 });
+
+describe('stepFade edge cases', () => {
+  it('jumps to the target when the fade time is zero', () => {
+    expect(stepFade(0.3, 1, 16, 0)).toBe(1);
+    expect(stepFade(0.9, 0, 16, 0)).toBe(0);
+  });
+  it('stays at the target', () => {
+    expect(stepFade(1, 1, 100, 200)).toBe(1);
+    expect(stepFade(0, 0, 100, 200)).toBe(0);
+  });
+});
