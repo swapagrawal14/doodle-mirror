@@ -251,3 +251,13 @@ body {
 .debug-canvas[hidden] {
   display: none;
 }
+
+.air-picker[hidden] {
+  display: none;
+}
+
+.chip.swatch {
+  min-width: 44px;
+  padding: 0;
+  background: var(--swatch);
+}

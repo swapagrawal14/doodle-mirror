@@ -217,6 +217,46 @@ export const CONFIG = {
   ACCESSORY_OUTLINE: 0.012,
   /** Pass scale used while the frame governor has dropped segmentation to every 2nd frame (the loop is slow). */
   LENS_SCALE_LOW: 0.5,
+
+  // Air Doodle (src/air). The feature is off by default: enable with ?air=1 or the Air doodle button.
+  /** Pen goes down when thumb tip to index tip distance / hand size falls below this. */
+  AIR_PINCH_ON: 0.28,
+  /** Pen goes up when the same ratio rises above this (higher than AIR_PINCH_ON: hysteresis). */
+  AIR_PINCH_OFF: 0.42,
+  /** A finger counts as curled when its tip is closer to the wrist than its middle joint times this. */
+  AIR_FIST_CURL: 1.0,
+  /** Fingers that must be curled (of 4) for a fist. */
+  AIR_FIST_MIN_FINGERS: 4,
+  /** A fist must be held this long to clear every stroke. */
+  AIR_FIST_HOLD_MS: 1000,
+  /** Strokes fade out starting this long after the pen lifts (unless keep is on). */
+  AIR_FADE_AFTER_MS: 8000,
+  /** Fade-out duration once a stroke starts to fade. */
+  AIR_FADE_MS: 1000,
+  /** One Euro min cutoff and beta for the pen position (normalised coordinates, per second). */
+  AIR_SMOOTH_MIN_CUTOFF: 1.5,
+  AIR_SMOOTH_BETA: 8,
+  /** New points closer than this to the last one (fraction of the frame height) are dropped. */
+  AIR_MIN_POINT_DIST: 0.004,
+  /** Hard cap on points per stroke and on strokes kept, so memory stays bounded. */
+  AIR_MAX_POINTS: 600,
+  AIR_MAX_STROKES: 40,
+  /** Ink line width as a fraction of the frame height, and the glow brush width multiplier. */
+  AIR_LINE_WIDTH: 0.012,
+  AIR_GLOW_WIDTH_MULT: 1.8,
+  /** Wobble amplitude (fraction of frame height) and wavelength (fraction of frame height along the stroke). */
+  AIR_WOBBLE_AMP: 0.0025,
+  AIR_WOBBLE_WAVELENGTH: 0.05,
+  /** Dark ink colour used for the outline, same as the XDoG lines in the lens shader. */
+  AIR_INK_COLOR: '#120f17',
+  /** Spooky stroke colours: name and hex. */
+  AIR_COLORS: [
+    { id: 'pumpkin', hex: '#ff8a1f' },
+    { id: 'slime', hex: '#7dff3a' },
+    { id: 'witch', hex: '#b04bff' },
+    { id: 'blood', hex: '#ff2d4a' },
+    { id: 'ghost', hex: '#e8f7ff' },
+  ],
 } as const;
 
 export type Config = typeof CONFIG;

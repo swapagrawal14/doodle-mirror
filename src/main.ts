@@ -25,6 +25,10 @@ import type { TrackingResult } from './tracking/types';
 import { CameraFailure, onVideoFrames, startCamera } from './ui/camera';
 import { createControlBar } from './ui/controls';
 import { createDebugOverlay } from './ui/debug';
+import { createAirControls } from './ui/air-controls';
+import { AirPen } from './air/pen';
+import { drawAirDoodle } from './render/air-doodle';
+import { persistFlag, resolveFlag } from './util/flags';
 import { Recorder, pickRecordSource, type AppMode } from './record/recorder';
 import { computeLayout } from './render/layout';
 import { createStartScreen } from './ui/start-screen';
@@ -193,6 +197,32 @@ async function boot(): Promise<void> {
     };
   }
   controls.setPuppet(mode === 'puppet', lens !== null);
+  // Air Doodle: off unless ?air=1 or the stored toggle says so. It draws on the lens canvas only.
+  const airPen = new AirPen();
+  const airStorage = ((): Storage | null => {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  })();
+  let airOn = lens !== null && resolveFlag('air', window.location.search, airStorage, false);
+  if (lens) {
+    createAirControls(
+      controls.element,
+      {
+        onToggle: (on) => {
+          airOn = on;
+          persistFlag('air', on, airStorage);
+          if (!on) airPen.reset();
+        },
+        onColor: (hex) => (airPen.color = hex),
+        onBrush: (brush) => (airPen.brush = brush),
+        onKeep: (keep) => (airPen.keep = keep),
+      },
+      airOn,
+    );
+  }
   const setMode = (next: AppMode): void => {
     if (next === mode || !lens) return;
     if (recorder.recording) {
@@ -405,6 +435,12 @@ async function boot(): Promise<void> {
     lensCtx.setTransform(k, 0, 0, k, 0, 0);
     background.drawPoof(lensCtx, now);
     lensCtx.setTransform(1, 0, 0, 1, 0, 0);
+    if (airOn) {
+      const r = tracking ? latest : null;
+      const hand = r && r.handCount > 0 ? r.hands[0].landmarks : null;
+      airPen.update(hand, w / h, now);
+      drawAirDoodle(lensCtx, airPen, w, h, now);
+    }
     return true;
   };
 

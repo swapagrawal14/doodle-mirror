@@ -23,11 +23,12 @@ doodle-mirror/
 │  ├─ face/                eyes.ts (EAR → open/half/closed), visemes.ts (blendshapes/audio → mouth)
 │  ├─ rig/                 solver.ts (landmarks → bone angles, lean, bob), mesh.ts (arm skinning), face.ts (mouth/eye mapping), manifest.ts (rig.json)
 │  ├─ lens/                accessories.ts (landmarks to costume placement, One Euro smoothing, fang gate), costumes.ts (lens.json parse and validation). No DOM.
-│  ├─ render/              lens.ts (default Doodle Lens WebGL2 renderer), lens-math.ts, costumes.ts (loads and draws accessory sprites), stage.ts, rig.ts (puppet rig renderer), character.ts (legacy pose mode), background.ts
+│  ├─ air/                 Air Doodle logic (pinch.ts, fist.ts, wobble.ts, strokes.ts, pen.ts). No DOM.
+│  ├─ render/              air-doodle.ts (Air Doodle strokes on the lens output), lens.ts (default Doodle Lens WebGL2 renderer), lens-math.ts, costumes.ts (loads and draws accessory sprites), stage.ts, rig.ts (puppet rig renderer), character.ts (legacy pose mode), background.ts
 │  ├─ audio/               mic.ts, haunt.ts
 │  ├─ record/              recorder.ts
-│  ├─ ui/                  controls.ts (outfits, Puppet toggle), lens-sliders.ts, debug.ts, styles.css
-│  └─ util/                easing.ts, math.ts, oneEuro.ts
+│  ├─ ui/                  controls.ts (outfits, Puppet toggle), air-controls.ts (Air Doodle toggle and pickers), lens-sliders.ts, debug.ts, styles.css
+│  └─ util/                easing.ts, math.ts, oneEuro.ts, flags.ts (?flag= URL params plus persisted toggles)
 ├─ tests/                  Vitest specs mirroring src/
 ├─ scripts/fetch-models.mjs
 ├─ index.html, vite.config.ts, tsconfig.json, eslint.config.js, vercel.json
@@ -38,4 +39,5 @@ doodle-mirror/
 - One responsibility per module. DOM and canvas code only in `render/`, `ui/`, `record/`, `audio/`, `main.ts`.
 - Pose ids and skin ids are string unions generated from the manifest types: `PoseId = 'idle' | 'wave' | 'point' | 'thumbs_up' | 'hands_up' | 'open_arms' | 'facepalm' | 'dab'`, `SkinId = 'default' | 'vampire' | 'ghost'`.
 - Every tunable number (thresholds, hold frames, fade ms) lives in `src/config.ts`, with a comment saying what it does.
+- New features sit behind a UI toggle and a `?flag=` param read with `resolveFlag` (`src/util/flags.ts`), default off until measured at 24+ fps on mid-range Android at 720p.
 - Tests go in `tests/<same path>.test.ts`.
