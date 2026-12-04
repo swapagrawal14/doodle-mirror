@@ -2,7 +2,7 @@ import { CONFIG } from '../config';
 import { faceRegions } from '../lens/face-regions';
 import { landmarksToClip, meshUvs, paintTriangles, FACE_VERTEX_COUNT } from '../lens/face-mesh';
 import type { Landmark } from '../tracking/types';
-import { GLSL_VIDEO_U, coverUv, defaultLensParams, featherHalfWidth, inkWidthCanvasPx, passSize, REGION_FLOATS, wobbleFrame, wobbleSeed, type LensParams } from './lens-math';
+import { GLSL_VIDEO_U, coverUv, defaultLensParams, featherHalfWidth, inkWidthCanvasPx, maskHalf, passSize, REGION_FLOATS, wobbleFrame, wobbleSeed, type LensParams } from './lens-math';
 
 /**
  * Which layer `render` draws.
@@ -50,6 +50,7 @@ export const BASE_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D u_video;
 uniform vec2 u_texel; // 1 / pass size
+uniform float u_radius; // tap spacing in texels (smoothRadius)
 uniform float u_mirror; // 1 = selfie mirror (front camera), 0 = as the camera sees it
 in vec2 v_uv;
 out vec4 o;
@@ -66,7 +67,7 @@ void main() {
   for (int j = -1; j <= 1; j++) {
     for (int i = -1; i <= 1; i++) {
       if (i == 0 && j == 0) continue;
-      vec3 s = cam(v_uv + vec2(float(i), float(j)) * u_texel * 1.5);
+      vec3 s = cam(v_uv + vec2(float(i), float(j)) * u_texel * u_radius);
       float d = dot(s, vec3(0.299, 0.587, 0.114)) - lc;
       float w = exp(-d * d * 60.0);
       sum += s * w;
@@ -131,7 +132,7 @@ vec2 wobble(vec2 uv) {
 ${GLSL_VIDEO_U}
 float maskAt(vec2 uv) {
   float m = texture(u_mask, vec2(videoU(uv.x, u_mirror), uv.y)).r;
-  return smoothstep(0.5 - u_feather, 0.5 + u_feather, m);
+  return smoothstep(${glf(0.5 + C.LENS_MASK_ERODE)} - u_feather, ${glf(0.5 + C.LENS_MASK_ERODE)} + u_feather, m);
 }
 
 // Mirrors regionWeight in lens-math.ts. px is the position in canvas pixels, y down.
@@ -184,7 +185,7 @@ vec3 celColour(vec3 base) {
   float tone = toneBand(li, soft);
   tone += (max(tone, ${glf(C.LENS_SKIN_MIN_TONE)}) - tone) * skin;
   float dark = 1.0 - smoothstep(${glf(C.LENS_DARK_LUMA - 0.02)}, ${glf(C.LENS_DARK_LUMA + 0.02)}, l);
-  tone *= 1.0 - dark * ${glf(1 - C.LENS_DARK_MUL)} * (1.0 - skin);
+  tone *= 1.0 - dark * ${glf(1 - C.LENS_DARK_MUL)} * (1.0 - skin); // toeGain
   float mx = max(max(c.r, max(c.g, c.b)), 0.001);
   float w = u_skinWarm * skin;
   return clamp((c / mx) * tone * vec3(1.0 + w, 1.0, 1.0 - w), 0.0, 1.0);
@@ -282,7 +283,7 @@ void main() {
   float dist = length((v_uv - 0.5) * 2.0) / 1.41421356;
   float av = u_vignette * smoothstep(${glf(C.LENS_VIGNETTE_START)}, ${glf(C.LENS_VIGNETTE_END)}, dist);
   vec4 vig = vec4(vec3(${C.LENS_VIGNETTE_COLOR.map(glf).join(', ')}) * av, av);
-  float ga = abs(g) * u_grain;
+  float ga = abs(g) * u_grain * (g > 0.0 ? ${glf(C.LENS_GRAIN_LIGHT_SCALE)} : 1.0); // grainAlpha
   vec3 gc = g > 0.0 ? vec3(${C.LENS_GRAIN_LIGHT.map(glf).join(', ')}) : vec3(${C.LENS_GRAIN_DARK.map(glf).join(', ')});
   o = vec4(gc * ga, ga) + vig * (1.0 - ga);
 }`;
@@ -483,6 +484,7 @@ export class LensRenderer {
     this.bind(0, this.videoTex);
     gl.uniform1i(baseP.u.u_video, 0);
     gl.uniform2f(baseP.u.u_texel, 1 / base.w, 1 / base.h);
+    gl.uniform1f(baseP.u.u_radius, this.params.smoothRadius);
     gl.uniform1f(baseP.u.u_mirror, this.mirror ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -527,7 +529,7 @@ export class LensRenderer {
     gl.uniform1f(c.u.u_wobbleAmp, p.wobbleAmpPx * this.pxScale);
     gl.uniform1f(c.u.u_wobbleSeed, wobbleSeed(wobbleFrame(nowMs, CONFIG.LENS_WOBBLE_HZ)));
     gl.uniform1f(c.u.u_skinWarm, p.skinWarm);
-    gl.uniform1f(c.u.u_feather, featherHalfWidth(p.featherPx, h, this.maskH));
+    gl.uniform1f(c.u.u_feather, maskHalf(featherHalfWidth(p.featherPx, h, this.maskH)));
     gl.uniform4fv(c.u.u_reg, this.regions);
     gl.uniform1i(c.u.u_hasFace, this.hasFace ? 1 : 0);
     gl.uniform1i(c.u.u_hasMask, this.hasMask ? 1 : 0);
@@ -662,7 +664,7 @@ export class LensRenderer {
 
   private initGl(): void {
     const gl = this.gl;
-    this.baseP = this.link(BASE_FRAG, ['u_video', 'u_texel', 'u_mirror']);
+    this.baseP = this.link(BASE_FRAG, ['u_video', 'u_texel', 'u_radius', 'u_mirror']);
     this.composeP = this.link(COMPOSE_FRAG, [
       'u_base', 'u_mask', 'u_bg', 'u_bgFit', 'u_size', 'u_bands', 'u_tones', 'u_saturation', 'u_inkStrength',
       'u_inkRadius', 'u_wobbleAmp', 'u_wobbleSeed', 'u_skinWarm', 'u_feather', 'u_hasMask', 'u_hasBg', 'u_layer', 'u_mirror',

@@ -183,22 +183,28 @@ export const CONFIG = {
   /** Luma range stretched to 0..1 before the band split, so faces fill all the bands. */
   LENS_LUMA_LO: 0.1,
   LENS_LUMA_HI: 0.88,
-  /** Pixels darker than this luma get the dark multiplier, so black hair and shadows stay near black. */
-  LENS_DARK_LUMA: 0.12,
-  LENS_DARK_MUL: 0.4,
+  /**
+   * Pixels darker than this luma (stretched and saturated, so about hair and deep shadow) get the dark multiplier on their
+   * flat tone. It was 0.12 and 0.4, so hair at luma 0.12 to 0.19 got the full band tone 0.62 of its pure hue and turned light
+   * grey-blue. A crisp step keeps the bands flat while darks stay dark.
+   */
+  LENS_DARK_LUMA: 0.19,
+  LENS_DARK_MUL: 0.3,
   /** Band edge transition width in output pixels (crisp, not a gradient). */
   LENS_BAND_EDGE_PX: 1.5,
   /** Smallest band edge half width in luma units, so sensor noise cannot flip flat areas between tones. */
   LENS_BAND_MIN_SOFT: 0.01,
+  /** The look used when there is no ?look= and nothing stored. */
+  LENS_DEFAULT_LOOK: 'medium' as 'low' | 'medium' | 'strong',
   /** Three looks. Even `low` keeps flat bands and an ink line of at least 2 css px. */
   LENS_INTENSITY_PRESETS: {
-    low: { bands: 4, saturation: 1.25, inkPx: 2, inkStrength: 0.85, wobbleAmpPx: 0.8, grain: 0.1, vignette: 0.25, skinWarm: 0.05 },
-    medium: { bands: 4, saturation: 1.4, inkPx: 3, inkStrength: 0.95, wobbleAmpPx: 1.1, grain: 0.14, vignette: 0.35, skinWarm: 0.07 },
-    strong: { bands: 3, saturation: 1.55, inkPx: 3.5, inkStrength: 1, wobbleAmpPx: 1.5, grain: 0.18, vignette: 0.45, skinWarm: 0.09 },
+    low: { bands: 4, saturation: 1.25, inkPx: 2, inkStrength: 0.85, wobbleAmpPx: 0.8, grain: 0.1, vignette: 0.25, skinWarm: 0.05, smoothRadius: 0.75 },
+    medium: { bands: 4, saturation: 1.4, inkPx: 3, inkStrength: 0.95, wobbleAmpPx: 1.1, grain: 0.14, vignette: 0.35, skinWarm: 0.07, smoothRadius: 1 },
+    strong: { bands: 3, saturation: 1.55, inkPx: 3.5, inkStrength: 1, wobbleAmpPx: 1.5, grain: 0.18, vignette: 0.45, skinWarm: 0.09, smoothRadius: 1.5 },
   } as Readonly<
     Record<
       'low' | 'medium' | 'strong',
-      { bands: 3 | 4; saturation: number; inkPx: number; inkStrength: number; wobbleAmpPx: number; grain: number; vignette: number; skinWarm: number }
+      { bands: 3 | 4; saturation: number; inkPx: number; inkStrength: number; wobbleAmpPx: number; grain: number; vignette: number; skinWarm: number; smoothRadius: number }
     >
   >,
   /** Legacy XDoG gain and sharpness, kept for the inkAmount helper. */
@@ -249,11 +255,15 @@ export const CONFIG = {
   /** Paper tints: warm brown vignette, cream and brown grain flecks. */
   LENS_VIGNETTE_COLOR: [0.2, 0.1, 0.05] as readonly number[],
   LENS_GRAIN_LIGHT: [1, 0.96, 0.85] as readonly number[],
+  /** Light grain flecks are this fraction as strong as dark ones, so the paper never lifts black hair to grey. */
+  LENS_GRAIN_LIGHT_SCALE: 0.3,
   LENS_GRAIN_DARK: [0.25, 0.14, 0.08] as readonly number[],
   /** Grain fibre noise size in css px. */
   LENS_GRAIN_FIBRE_PX: 6,
-  /** Person mask edge feather in output pixels. */
-  LENS_FEATHER_PX: 2,
+  /** Person mask edge feather in output pixels (2 to 4). */
+  LENS_FEATHER_PX: 3,
+  /** The mask edge is centred this far above 0.5 confidence, so the cut sits just inside the person and never keeps room pixels (white halo). */
+  LENS_MASK_ERODE: 0.06,
   /** Segmentation runs every frame until the frame rate drops under this, then every 2nd frame. */
   LENS_MIN_FPS: 24,
   /**

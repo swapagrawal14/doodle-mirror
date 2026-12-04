@@ -275,7 +275,7 @@ async function boot(): Promise<void> {
     };
   }
   controls.setPuppet(mode === 'puppet', lens !== null);
-  // Look strength (low, medium, strong): ?look= wins, then the stored choice, default strong.
+  // Look strength (low, medium, strong): ?look= wins, then the stored choice, default medium.
   const lookStorage = ((): Storage | null => {
     try {
       return window.localStorage;

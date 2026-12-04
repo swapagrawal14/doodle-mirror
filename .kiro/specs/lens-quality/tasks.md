@@ -12,7 +12,7 @@
 ## Polish v3 (see `../lens-polish-v3`)
 
 - [x] 1. Eyes and face: real pixels kept in eyes and mouth, weaker smoothing on the face oval, thin eye outline.
-- [ ] 2. Item 2 (see lens-polish-v3 tasks).
+- [x] 2. Colours: darks stay dark, mask edge feathered 3 px without a white halo, Medium is the default look with a smaller smoothing radius.
 - [ ] 3. Item 3 (see lens-polish-v3 tasks).
 - [ ] 4. Item 4 (see lens-polish-v3 tasks).
 - [ ] 5. Item 5 (see lens-polish-v3 tasks).

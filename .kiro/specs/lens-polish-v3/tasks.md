@@ -1,7 +1,7 @@
 # Lens polish v3: tasks
 
 - [x] 1. Eyes and face: raw pixels in eyes and mouth, weaker smoothing on the face oval, thin eye outline (`lens/face-regions`, `render/lens-math`, `render/lens`, `config.ts`).
-- [ ] 2. Item 2.
+- [x] 2. Colours: dark multiplier step (`toeGain`), light grain flecks weaker (`grainAlpha`), mask edge `maskEdge` eroded and feathered 3 px, Medium default look with `smoothRadius` 1 (was 1.5 fixed) (`render/lens-math`, `render/lens`, `lens/intensity`, `config.ts`). Untested on device: real hair, halo against a white wall, clothes smear.
 - [ ] 3. Item 3.
 - [ ] 4. Item 4.
 - [ ] 5. Item 5.

@@ -17,10 +17,12 @@ export interface LensParams {
   /** How much skin shifts toward warm red. */
   skinWarm: number;
   featherPx: number;
+  /** Tap spacing in texels of the edge preserving smoothing pass. Lower = less smeary clothes. */
+  smoothRadius: number;
 }
 
 export function defaultLensParams(): LensParams {
-  const p = CONFIG.LENS_INTENSITY_PRESETS.strong;
+  const p = CONFIG.LENS_INTENSITY_PRESETS[CONFIG.LENS_DEFAULT_LOOK];
   return { ...p, featherPx: CONFIG.LENS_FEATHER_PX };
 }
 
@@ -86,6 +88,31 @@ export function luma(r: number, g: number, b: number): number {
   return 0.299 * r + 0.587 * g + 0.114 * b;
 }
 
+/** Gain that keeps darks dark: `LENS_DARK_MUL` below `LENS_DARK_LUMA`, 1 above, with a crisp edge. Skin is exempt (`skin` 0..1). */
+export function toeGain(l: number, skin = 0): number {
+  const dark = 1 - smoothstep(CONFIG.LENS_DARK_LUMA - 0.02, CONFIG.LENS_DARK_LUMA + 0.02, l);
+  return 1 - dark * (1 - CONFIG.LENS_DARK_MUL) * (1 - skin);
+}
+
+/** Half width of the mask smoothstep, capped so both ends stay inside 0..1 (full coverage at confidence 1, none at 0). */
+export function maskHalf(half: number, centre: number = 0.5 + CONFIG.LENS_MASK_ERODE): number {
+  return Math.min(half, centre, 1 - centre);
+}
+
+/**
+ * Mask coverage 0..1 from a segmentation confidence `m`: a smoothstep of half width `half` centred slightly inside the
+ * person (0.5 + LENS_MASK_ERODE). Monotonic, 0 at the low end, 1 at the high end, and no outline term. Mirrors maskAt in lens.ts.
+ */
+export function maskEdge(m: number, half: number, centre: number = 0.5 + CONFIG.LENS_MASK_ERODE): number {
+  const h = maskHalf(half, centre);
+  return smoothstep(centre - h, centre + h, m);
+}
+
+/** Paper grain overlay alpha at grain value `g` (-1..1): light flecks are weaker than dark ones so darks are not lifted. */
+export function grainAlpha(g: number, grain: number): number {
+  return Math.abs(g) * grain * (g > 0 ? CONFIG.LENS_GRAIN_LIGHT_SCALE : 1);
+}
+
 /**
  * Cel colour of a smoothed camera colour: saturate (less on skin), take the pure hue (largest channel 1), then set its
  * value to the flat tone of its luma band. Skin is lifted to LENS_SKIN_MIN_TONE and warmed. Mirrors COMPOSE_FRAG in lens.ts.
@@ -106,8 +133,7 @@ export function celColour(
   const tones = CONFIG.LENS_BAND_TONES[bands];
   let tone = toneBand(bandInput(l), bands, tones, softL);
   tone += (Math.max(tone, CONFIG.LENS_SKIN_MIN_TONE) - tone) * skin;
-  const dark = 1 - smoothstep(CONFIG.LENS_DARK_LUMA - 0.02, CONFIG.LENS_DARK_LUMA + 0.02, l);
-  tone *= 1 - dark * (1 - CONFIG.LENS_DARK_MUL) * (1 - skin);
+  tone *= toeGain(l, skin);
   const mx = Math.max(c[0], c[1], c[2], 1e-3);
   const w = preset.skinWarm * skin;
   return [

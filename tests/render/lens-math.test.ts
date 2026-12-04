@@ -14,6 +14,10 @@ import {
   celColour,
   coverUv,
   defaultLensParams,
+  grainAlpha,
+  luma,
+  maskEdge,
+  toeGain,
   featherHalfWidth,
   grainValue,
   inkAmount,
@@ -116,8 +120,8 @@ describe('coverUv', () => {
 
 describe('defaultLensParams', () => {
   it('comes from CONFIG', () => {
-    expect(defaultLensParams().bands).toBe(3);
-    expect(defaultLensParams().inkPx).toBe(3.5);
+    expect(defaultLensParams().bands).toBe(4);
+    expect(defaultLensParams().inkPx).toBe(3);
   });
 });
 
@@ -206,6 +210,55 @@ describe('cel look maths', () => {
     const a = celColour([0.2, 0.5, 0.9], preset);
     const b = celColour([0.21, 0.52, 0.93], preset);
     for (let i = 0; i < 3; i++) expect(Math.abs(a[i] - b[i])).toBeLessThan(0.05);
+  });
+  it('near black stays under 20% luminance and keeps its hue on every look', () => {
+    for (const look of ['low', 'medium', 'strong'] as const) {
+      const preset = CONFIG.LENS_INTENSITY_PRESETS[look];
+      for (const px of [[12, 12, 16], [0, 0, 0], [20, 18, 24], [30, 24, 20]]) {
+        const rgb: [number, number, number] = [px[0] / 255, px[1] / 255, px[2] / 255];
+        const out = celColour(rgb, preset);
+        expect(luma(out[0], out[1], out[2])).toBeLessThan(0.2);
+      }
+      const out = celColour([12 / 255, 12 / 255, 16 / 255], preset);
+      expect(out[2]).toBeGreaterThanOrEqual(out[0]);
+      expect(out[0]).toBeCloseTo(out[1], 5);
+      // Not a blue streak: blue is at most the input ratio times the saturation boost.
+      expect(out[2] / Math.max(out[0], 1e-6)).toBeLessThan(1.6);
+    }
+  });
+  it('hue is preserved in mid tones (channel order and ratio)', () => {
+    const preset = CONFIG.LENS_INTENSITY_PRESETS.medium;
+    const out = celColour([0.5, 0.3, 0.2], preset);
+    expect(out[0]).toBeGreaterThan(out[1]);
+    expect(out[1]).toBeGreaterThan(out[2]);
+  });
+  it('toeGain darkens darks only, and never for skin', () => {
+    expect(toeGain(0)).toBeCloseTo(CONFIG.LENS_DARK_MUL, 8);
+    expect(toeGain(0.5)).toBe(1);
+    expect(toeGain(0, 1)).toBe(1);
+  });
+  it('maskEdge is monotonic, 0 and 1 at the ends, with no outline term', () => {
+    const half = featherHalfWidth(3, 720, 256);
+    expect(maskEdge(0, half)).toBe(0);
+    expect(maskEdge(1, half)).toBe(1);
+    let prev = 0;
+    for (let i = 0; i <= 200; i++) {
+      const v = maskEdge(i / 200, half);
+      expect(v).toBeGreaterThanOrEqual(prev);
+      expect(v).toBeLessThanOrEqual(1);
+      prev = v;
+    }
+    // The cut sits just inside the person: 0.5 confidence is still mostly transparent.
+    expect(maskEdge(0.5, half)).toBeLessThan(0.5);
+  });
+  it('feather is 2 to 4 px by default and in the debug slider', () => {
+    expect(CONFIG.LENS_FEATHER_PX).toBeGreaterThanOrEqual(2);
+    expect(CONFIG.LENS_FEATHER_PX).toBeLessThanOrEqual(4);
+    expect(defaultLensParams().featherPx).toBe(CONFIG.LENS_FEATHER_PX);
+  });
+  it('grainAlpha makes light flecks weaker than dark ones', () => {
+    expect(grainAlpha(0.8, 0.14)).toBeLessThan(grainAlpha(-0.8, 0.14));
+    expect(grainAlpha(0, 0.14)).toBe(0);
   });
   it('wobbleFrame steps hz times a second and wobbleSeed cycles', () => {
     expect(wobbleFrame(0, 4)).toBe(0);
