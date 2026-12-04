@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { mirrorX, shouldMirror } from '../../src/camera/facing';
-import { backgroundSampleU, videoSampleU } from '../../src/render/lens-math';
+import { BASE_FRAG, COMPOSE_FRAG } from '../../src/render/lens';
+import { GLSL_VIDEO_U, backgroundSampleU, videoSampleU } from '../../src/render/lens-math';
 import { copyMirrored, type Landmark, type RawLandmark } from '../../src/tracking/types';
 
 describe('selfie mirror', () => {
@@ -23,11 +24,20 @@ describe('selfie mirror', () => {
     for (const u of [0, 0.2, 0.5, 0.9, 1]) expect(backgroundSampleU(u)).toBe(u);
   });
 
-  it('samples the mask at the same u as the video', () => {
-    for (const mirror of [true, false]) for (const u of [0.1, 0.5, 0.8]) expect(videoSampleU(u, mirror)).toBe(videoSampleU(u, mirror));
-    // lens.ts uses one rule for both lookups
-    const src = readFileSync('src/render/lens.ts', 'utf8');
-    expect(src.match(/u_mirror > 0\.5 \? 1\.0 - (?:v_)?uv\.x : (?:v_)?uv\.x/g)?.length).toBeGreaterThanOrEqual(2);
+  it('the GLSL helper videoU computes the same u as videoSampleU', () => {
+    const m = /float videoU\(float x, float mirror\) \{ return (.+); \}/.exec(GLSL_VIDEO_U);
+    expect(m).not.toBeNull();
+    // Evaluate the helper's GLSL ternary as JS: same operators, only the float literals differ.
+    const fn = new Function('x', 'mirror', `return ${m![1].replace(/(\d)\.0\b/g, '$1')};`) as (x: number, mirror: number) => number;
+    for (const mirror of [true, false]) for (const u of [0, 0.1, 0.5, 0.8, 1]) expect(fn(u, mirror ? 1 : 0)).toBeCloseTo(videoSampleU(u, mirror));
+  });
+
+  it('the camera lookup and the mask lookup both go through videoU, with no inline flip left', () => {
+    expect(BASE_FRAG).toContain(GLSL_VIDEO_U);
+    expect(COMPOSE_FRAG).toContain(GLSL_VIDEO_U);
+    expect(BASE_FRAG).toMatch(/texture\(u_video, vec2\(videoU\(uv\.x, u_mirror\), uv\.y\)\)/);
+    expect(COMPOSE_FRAG).toMatch(/texture\(u_mask, vec2\(videoU\(uv\.x, u_mirror\), uv\.y\)\)/);
+    for (const src of [BASE_FRAG, COMPOSE_FRAG]) expect(src.replace(GLSL_VIDEO_U, '')).not.toMatch(/1\.0 - (?:v_)?uv\.x/);
   });
 
   it('copyMirrored equals mirrorX', () => {

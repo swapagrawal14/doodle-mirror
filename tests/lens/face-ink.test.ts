@@ -95,4 +95,14 @@ describe('FaceInk', () => {
     }
     expect(sumOut).toBeLessThan(sumIn);
   });
+
+  it('does not feed the filters between detections (fresh=false keeps the smoothed points)', () => {
+    const ink = new FaceInk();
+    ink.update(face(), 100, 100, 0, 0);
+    ink.update(face(0.05), 100, 100, 33, 0, true);
+    const settled = Array.from(ink.points);
+    // Many render frames on the same detection: the points must not drift.
+    for (let t = 50; t < 400; t += 16) ink.update(face(0.05), 100, 100, t, 0, false);
+    expect(Array.from(ink.points)).toEqual(settled);
+  });
 });

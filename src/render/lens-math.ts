@@ -66,7 +66,7 @@ export function bandInput(luma: number): number {
 
 /** Half width in luma units of a band edge that is `edgePx` pixels wide where luma changes by `lumaPerPx` per pixel. */
 export function bandSoftHalf(lumaPerPx: number, edgePx: number = CONFIG.LENS_BAND_EDGE_PX): number {
-  return Math.max(1e-4, Math.abs(lumaPerPx)) * edgePx * 0.5;
+  return Math.max(CONFIG.LENS_BAND_MIN_SOFT, Math.abs(lumaPerPx) * edgePx * 0.5);
 }
 
 /** Skin-likeness 0..1 of a colour: warm hue (red to orange), moderate saturation, not too dark. */
@@ -233,6 +233,12 @@ export function outputSize(
 export function videoSampleU(u: number, mirror: boolean): number {
   return mirror ? 1 - u : u;
 }
+
+/**
+ * GLSL twin of videoSampleU. Both lens passes include this one function for the camera lookup and the mask lookup, so
+ * the mask can never be sampled with a different rule than the picture.
+ */
+export const GLSL_VIDEO_U = `float videoU(float x, float mirror) { return mirror > 0.5 ? 1.0 - x : x; }`;
 
 /** Horizontal coordinate of the background image. It is never flipped, so painted scenery and any text on it read correctly. */
 export function backgroundSampleU(u: number): number {

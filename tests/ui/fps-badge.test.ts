@@ -10,4 +10,10 @@ describe('formatBadge', () => {
     expect(text).toContain('1120x630');
     expect(text).toContain('GPU');
   });
+
+  it('adds yaw and pitch only when given', () => {
+    const base = { renderFps: 30, detectFps: 30, resScale: 1, width: 10, height: 10, delegate: 'GPU' };
+    expect(formatBadge(base)).not.toContain('yaw');
+    expect(formatBadge({ ...base, yawDeg: 12.4, pitchDeg: -7.6 })).toContain('yaw 12  pitch -8');
+  });
 });

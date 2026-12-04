@@ -751,6 +751,7 @@ async function boot(): Promise<void> {
   let lastDrawnTrack = -1;
   let lastFxTrack = -1;
   let trackVersion = 0;
+  let lastInkTrack = -1;
   const showCanvas = (lensOn: boolean): void => {
     if (shownLens === lensOn) return;
     shownLens = lensOn;
@@ -879,7 +880,9 @@ async function boot(): Promise<void> {
         h,
         now,
         CONFIG.FACE_INK_WOBBLE_PX * l.pxScale,
+        lastInkTrack !== trackVersion,
       );
+      lastInkTrack = trackVersion;
       faceInkAlpha = stepFade(faceInkAlpha, have ? 1 : 0, faceInkMs > 0 ? now - faceInkMs : 0, CONFIG.FACE_INK_FADE_MS);
       faceInkMs = now;
       drawFaceInk(lensCtx, faceInk, inkWidthCanvasPx(l.params.inkPx, l.pxScale), faceInkAlpha);
@@ -922,7 +925,7 @@ async function boot(): Promise<void> {
       resGovernor.update(renderMs);
       if (fpsBadge) {
         fpsBadge.renderTick(now);
-        fpsBadge.update(now, resGovernor.scale, lens.canvas.width, lens.canvas.height, activeTracker?.delegate ?? '-');
+        fpsBadge.update(now, resGovernor.scale, lens.canvas.width, lens.canvas.height, activeTracker?.delegate ?? '-', accessories.faceMetrics.yaw, accessories.faceMetrics.pitch);
       }
       if (lowPowerOn) {
         lowPowerControls?.setActive(lowPower.update(renderMs));
@@ -1169,7 +1172,7 @@ async function boot(): Promise<void> {
         latest = tracker.result;
         fpsBadge?.detectTick(now);
         const later = p.hand || p.pose;
-        if (!later) trackVersion++;
+        trackVersion++; // face driven stickers and ink update now, hand and pose bump again when they finish
         debug.update({ result: tracker.result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
         if (segmenter) {
           await yieldToRender();

@@ -64,6 +64,7 @@ Everything below was built and unit tested in a sandbox without a camera, microp
   - 1280x720 negotiation and the 960x540 and 640x480 fallbacks on a real camera.
   - MediaPipe still runs on the main thread. It is staggered (face, then segmenter, hand, pose, each in its own task) and the hand, pose and segmenter models load lazily, but a worker is not attempted. Whether Start mirror stays responsive and what the GPU delegate costs on a phone is unmeasured.
   - Sticker perspective: how it feels and looks (per slice triangles, seams), the assumed axis signs of the MediaPipe face matrix (flip in `src/lens/head-pose.ts` if yaw is inverted), `HEAD_PITCH_NEUTRAL_T` 0.45 and `HEAD_PITCH_GAIN` 1.6 for the landmark fallback, and the tuned One Euro numbers (`ACCESSORY_MIN_CUTOFF` 1.4, `ACCESSORY_BETA` 0.04, head 1.2 and 0.02).
+  - Cost of tilted stickers (20 clipped draws each per frame, no cache or slice reduction yet), possible doubled alpha on translucent sprite edges where slices overlap, and band edge shimmer in dim light (the band edge has a minimum softness of 0.01 luma). Read yaw and pitch in the `?debug=1` badge to check the head pose signs.
   - The bottom dock, safe-area insets, `dvh` and the bottom sheet onboarding on small screens, and the selfie mirror with a real raised right hand (the mapping and the stylesheet are unit tested).
 - That the Kiro hooks in `.kiro/hooks/` fire on save inside Kiro.
 

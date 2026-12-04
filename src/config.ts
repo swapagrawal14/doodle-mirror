@@ -188,6 +188,8 @@ export const CONFIG = {
   LENS_DARK_MUL: 0.4,
   /** Band edge transition width in output pixels (crisp, not a gradient). */
   LENS_BAND_EDGE_PX: 1.5,
+  /** Smallest band edge half width in luma units, so sensor noise cannot flip flat areas between tones. */
+  LENS_BAND_MIN_SOFT: 0.01,
   /** Three looks. Even `low` keeps flat bands and an ink line of at least 2 css px. */
   LENS_INTENSITY_PRESETS: {
     low: { bands: 4, saturation: 1.25, inkPx: 2, inkStrength: 0.85, wobbleAmpPx: 0.8, grain: 0.1, vignette: 0.25, skinWarm: 0.05 },

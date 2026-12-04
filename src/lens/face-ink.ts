@@ -69,6 +69,10 @@ export function strokePoints(landmarks: readonly Landmark[], w: number, h: numbe
 export class FaceInk {
   readonly points = new Float32Array(FACE_INK_POINTS * 2);
   private readonly raw = new Float32Array(FACE_INK_POINTS * 2);
+  /** Filtered points before the wobble, in canvas pixels. Only changes when a new detection is passed in. */
+  private readonly smooth = new Float32Array(FACE_INK_POINTS * 2);
+  private sizeW = 0;
+  private sizeH = 0;
   private readonly filters: OneEuroFilter[] = [];
   private readonly off: [number, number] = [0, 0];
   /** True while the points follow a face. */
@@ -88,19 +92,27 @@ export class FaceInk {
 
   /**
    * Updates the points. `landmarks` null (face lost) resets the filters and returns false; the last points stay for the
-   * fade out. `wobblePx` is the boil displacement in canvas pixels.
+   * fade out. `wobblePx` is the boil displacement in canvas pixels. `fresh` is true when the landmarks come from a new
+   * detection: only then the filters run, so they never see repeated samples between detections. The boil still moves
+   * every call.
    */
-  update(landmarks: readonly Landmark[] | null, w: number, h: number, nowMs: number, wobblePx: number): boolean {
+  update(landmarks: readonly Landmark[] | null, w: number, h: number, nowMs: number, wobblePx: number, fresh = true): boolean {
     if (!landmarks || !strokePoints(landmarks, w, h, this.raw)) {
       if (this.active) this.reset();
       return false;
     }
+    const wasActive = this.active;
     this.active = true;
+    if (fresh || !wasActive || w !== this.sizeW || h !== this.sizeH) {
+      this.sizeW = w;
+      this.sizeH = h;
+      for (let i = 0; i < FACE_INK_POINTS * 2; i++) this.smooth[i] = this.filters[i].filter(this.raw[i], nowMs);
+    }
     const seed = wobbleSeed(wobbleFrame(nowMs, CONFIG.LENS_WOBBLE_HZ));
     const aspect = w / h;
     for (let i = 0; i < FACE_INK_POINTS; i++) {
-      const x = this.filters[2 * i].filter(this.raw[2 * i], nowMs);
-      const y = this.filters[2 * i + 1].filter(this.raw[2 * i + 1], nowMs);
+      const x = this.smooth[2 * i];
+      const y = this.smooth[2 * i + 1];
       wobbleOffset(x / w, y / h, aspect, seed, wobblePx, this.off);
       this.points[2 * i] = x + this.off[0];
       this.points[2 * i + 1] = y + this.off[1];

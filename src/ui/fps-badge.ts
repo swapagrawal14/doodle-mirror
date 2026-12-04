@@ -8,6 +8,9 @@ export interface BadgeInfo {
   width: number;
   height: number;
   delegate: string;
+  /** Head yaw and pitch in degrees as the stickers use them, to check the sign convention on a device. */
+  yawDeg?: number;
+  pitchDeg?: number;
 }
 
 export function formatBadge(i: BadgeInfo): string {
@@ -15,7 +18,8 @@ export function formatBadge(i: BadgeInfo): string {
     `render ${i.renderFps.toFixed(0)} fps\n` +
     `detect ${i.detectFps.toFixed(0)} fps\n` +
     `res ${i.resScale.toFixed(2)}x  ${i.width}x${i.height}\n` +
-    `delegate ${i.delegate}`
+    `delegate ${i.delegate}` +
+    (i.yawDeg === undefined || i.pitchDeg === undefined ? '' : `\nyaw ${i.yawDeg.toFixed(0)}  pitch ${i.pitchDeg.toFixed(0)}`)
   );
 }
 
@@ -25,7 +29,7 @@ export interface FpsBadge {
   /** Call once per detection pass. */
   detectTick(nowMs: number): void;
   /** Throttled to 4 updates per second. */
-  update(nowMs: number, resScale: number, width: number, height: number, delegate: string): void;
+  update(nowMs: number, resScale: number, width: number, height: number, delegate: string, yawRad?: number, pitchRad?: number): void;
 }
 
 const UPDATE_EVERY_MS = 250;
@@ -44,7 +48,7 @@ export function createFpsBadge(parent: HTMLElement, enabled: boolean): FpsBadge 
   return {
     renderTick: (now) => render.tick(now),
     detectTick: (now) => detect.tick(now),
-    update(now, resScale, width, height, delegate) {
+    update(now, resScale, width, height, delegate, yawRad, pitchRad) {
       if (now - last < UPDATE_EVERY_MS) return;
       last = now;
       info.renderFps = render.fps;
@@ -53,6 +57,8 @@ export function createFpsBadge(parent: HTMLElement, enabled: boolean): FpsBadge 
       info.width = width;
       info.height = height;
       info.delegate = delegate;
+      info.yawDeg = yawRad === undefined ? undefined : (yawRad * 180) / Math.PI;
+      info.pitchDeg = pitchRad === undefined ? undefined : (pitchRad * 180) / Math.PI;
       el.textContent = formatBadge(info);
     },
   };

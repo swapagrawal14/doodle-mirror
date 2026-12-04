@@ -1,7 +1,7 @@
 import { CONFIG } from '../config';
 import { landmarksToClip, meshUvs, paintTriangles, FACE_VERTEX_COUNT } from '../lens/face-mesh';
 import type { Landmark } from '../tracking/types';
-import { coverUv, defaultLensParams, featherHalfWidth, inkWidthCanvasPx, passSize, wobbleFrame, wobbleSeed, type LensParams } from './lens-math';
+import { GLSL_VIDEO_U, coverUv, defaultLensParams, featherHalfWidth, inkWidthCanvasPx, passSize, wobbleFrame, wobbleSeed, type LensParams } from './lens-math';
 
 /**
  * Which layer `render` draws.
@@ -45,7 +45,7 @@ const INK_RGB = `vec3(${C.LENS_INK_COLOR.map(glf).join(', ')})`;
 
 // Pass 1: mirrored camera frame -> small edge preserving bilateral (centre + 8 taps, range weight on luma).
 // It removes sensor noise and keeps edges, so the cel bands and the ink stay clean in bad light.
-const BASE_FRAG = `#version 300 es
+export const BASE_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D u_video;
 uniform vec2 u_texel; // 1 / pass size
@@ -54,7 +54,8 @@ in vec2 v_uv;
 out vec4 o;
 
 // Mirrors videoSampleU(u, mirror) in lens-math.ts. The background image is never flipped (backgroundSampleU).
-vec3 cam(vec2 uv) { return texture(u_video, vec2(u_mirror > 0.5 ? 1.0 - uv.x : uv.x, uv.y)).rgb; }
+${GLSL_VIDEO_U}
+vec3 cam(vec2 uv) { return texture(u_video, vec2(videoU(uv.x, u_mirror), uv.y)).rgb; }
 
 void main() {
   vec3 c = cam(v_uv);
@@ -76,7 +77,7 @@ void main() {
 
 // Pass 2 (full output size): cel bands, warm skin, thick wobbling ink, then composite with the background by layer.
 // Paper grain and vignette are NOT here: they are the cached paper overlay (PAPER_FRAG).
-const COMPOSE_FRAG = `#version 300 es
+export const COMPOSE_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D u_base;
 uniform sampler2D u_mask;
@@ -122,9 +123,10 @@ vec2 wobble(vec2 uv) {
   return vec2(vnoise(p) - 0.5, vnoise(p + vec2(5.2, 1.3)) - 0.5) * 2.0 * u_wobbleAmp;
 }
 
-// The mask comes from the unmirrored frame: same rule as cam() in the base pass.
+// The mask comes from the unmirrored frame: same videoU rule as cam() in the base pass.
+${GLSL_VIDEO_U}
 float maskAt(vec2 uv) {
-  float m = texture(u_mask, vec2(u_mirror > 0.5 ? 1.0 - uv.x : uv.x, uv.y)).r;
+  float m = texture(u_mask, vec2(videoU(uv.x, u_mirror), uv.y)).r;
   return smoothstep(0.5 - u_feather, 0.5 + u_feather, m);
 }
 
@@ -163,7 +165,7 @@ vec3 celColour(vec3 base) {
   vec3 c = max(vec3(l0) + (base - vec3(l0)) * sat, vec3(0.0));
   float l = dot(c, LUMA_W);
   float li = clamp((l - ${glf(C.LENS_LUMA_LO)}) / ${glf(C.LENS_LUMA_HI - C.LENS_LUMA_LO)}, 0.0, 1.0);
-  float soft = max(fwidth(li) * ${glf(C.LENS_BAND_EDGE_PX * 0.5)}, 0.0001);
+  float soft = max(fwidth(li) * ${glf(C.LENS_BAND_EDGE_PX * 0.5)}, ${glf(C.LENS_BAND_MIN_SOFT)});
   float tone = toneBand(li, soft);
   tone += (max(tone, ${glf(C.LENS_SKIN_MIN_TONE)}) - tone) * skin;
   float dark = 1.0 - smoothstep(${glf(C.LENS_DARK_LUMA - 0.02)}, ${glf(C.LENS_DARK_LUMA + 0.02)}, l);

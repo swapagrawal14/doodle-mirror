@@ -57,3 +57,4 @@ Sandbox has no camera, GPU, WebGL or phone. These need a real Android Chrome dev
 - 1280x720 negotiation and the 960x540 and 640x480 fallbacks.
 - Perspective feel, tuned One Euro numbers and the head pose neutral constants.
 - The selfie mirror on a real front camera (the maths and CSS are unit tested).
+- Tilted sticker draw cost (20 clipped draws per item per frame), the overlap of slice triangles on translucent edges, and band edge shimmer are device checks. Deliberately not changed without a measurement; `?debug=1` shows fps plus head yaw and pitch for it.
