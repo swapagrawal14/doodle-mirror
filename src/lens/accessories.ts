@@ -2,6 +2,8 @@ import { CONFIG } from '../config';
 import type { Landmark } from '../tracking/types';
 import { OneEuroAngleFilter, OneEuroFilter } from '../util/oneEuro';
 import { clamp } from '../util/math';
+import { stepFade } from '../util/fade';
+import { clampEuler, createEuler, eulerFromLandmarks, eulerFromMatrix, mirrorEuler } from './head-pose';
 import type { LensItem } from './costumes';
 
 /*
@@ -27,6 +29,10 @@ export const LM = {
   mouthB: 291,
   upperLip: 13,
 } as const;
+
+/** Inner (82, 13, 312) and outer (37, 0, 267) upper lip landmarks the fangs hang from. */
+const LIP_INNER = [82, 13, 312] as const;
+const LIP_OUTER = [37, 0, 267] as const;
 
 /** Pose landmark indices for the shoulders. */
 export const SHOULDER_LEFT = 11;
@@ -74,11 +80,20 @@ export interface FaceMetrics {
   /** Forehead top landmark, the anchor for hats and the forehead bandage. */
   topX: number;
   topY: number;
+  /** Fang anchor: upper lip landmarks, centred between the mouth corners, and the roll of the mouth corner line. */
+  fangX: number;
+  fangY: number;
+  fangRoll: number;
+  /** Raw head yaw and pitch in radians (see head-pose.ts for the sign convention). Landmark estimate until `update` overrides it. */
+  yaw: number;
+  pitch: number;
 }
+
+const scratchEuler = createEuler();
 
 export function createFaceMetrics(): FaceMetrics {
   return {
-    faceWidth: 0, roll: 0, ovalX: 0, ovalY: 0, ovalH: 0, mouthWidth: 0, lipX: 0, lipY: 0, chinX: 0, chinY: 0, templeX: 0, templeY: 0, templeRX: 0, templeRY: 0, topX: 0, topY: 0,
+    faceWidth: 0, roll: 0, ovalX: 0, ovalY: 0, ovalH: 0, mouthWidth: 0, lipX: 0, lipY: 0, chinX: 0, chinY: 0, templeX: 0, templeY: 0, templeRX: 0, templeRY: 0, topX: 0, topY: 0, fangX: 0, fangY: 0, fangRoll: 0, yaw: 0, pitch: 0,
   };
 }
 
@@ -114,6 +129,41 @@ export function computeFaceMetrics(lm: readonly Landmark[], w: number, h: number
   out.templeRY = right.y * h;
   out.topX = top.x * w;
   out.topY = top.y * h;
+
+  // Fangs: height from the weighted upper lip landmarks, x centred between the mouth corners, roll from the corner line.
+  const ma = lm[LM.mouthA];
+  const mb = lm[LM.mouthB];
+  let lx = 0;
+  let ly = 0;
+  for (const i of LIP_INNER) ly += lm[i].y * CONFIG.FANG_LIP_INNER;
+  for (const i of LIP_OUTER) ly += lm[i].y * CONFIG.FANG_LIP_OUTER;
+  for (const i of LIP_INNER) lx += lm[i].x * CONFIG.FANG_LIP_INNER;
+  for (const i of LIP_OUTER) lx += lm[i].x * CONFIG.FANG_LIP_OUTER;
+  const wsum = (CONFIG.FANG_LIP_INNER + CONFIG.FANG_LIP_OUTER) * 3;
+  lx /= wsum;
+  ly /= wsum;
+  const cx = (ma.x + mb.x) / 2;
+  const cy = (ma.y + mb.y) / 2;
+  // Project the lip mean onto the line perpendicular to the corner line through the corner midpoint: x follows the mouth
+  // centre, y follows the lip. For a level mouth this is (cx, ly).
+  const mLeft = ma.x <= mb.x ? ma : mb;
+  const mRight = ma.x <= mb.x ? mb : ma;
+  out.fangRoll = Math.atan2((mRight.y - mLeft.y) * h, (mRight.x - mLeft.x) * w);
+  const sr = Math.sin(out.fangRoll);
+  const cr = Math.cos(out.fangRoll);
+  const dxp = (lx - cx) * w;
+  const dyp = (ly - cy) * h;
+  const down = -sr * dxp + cr * dyp; // lip offset below the corner line
+  out.fangX = cx * w - sr * down;
+  out.fangY = cy * h + cr * down;
+
+  if (!eulerFromLandmarks(lm, w, h, scratchEuler)) {
+    scratchEuler.yaw = 0;
+    scratchEuler.pitch = 0;
+  }
+  clampEuler(scratchEuler);
+  out.yaw = scratchEuler.yaw;
+  out.pitch = scratchEuler.pitch;
   return true;
 }
 
@@ -135,10 +185,13 @@ export interface Placement {
   width: number;
   /** Radians, clockwise on screen. */
   rotation: number;
+  /** Head yaw and pitch for the perspective slices, already weighted per kind (0 = flat). */
+  yaw: number;
+  pitch: number;
 }
 
 export function createPlacement(): Placement {
-  return { x: 0, y: 0, width: 0, rotation: 0 };
+  return { x: 0, y: 0, width: 0, rotation: 0, yaw: 0, pitch: 0 };
 }
 
 /**
@@ -151,10 +204,14 @@ export function placeItem(item: LensItem, m: FaceMetrics, shoulder: number | nul
   const sinR = Math.sin(m.roll);
   const cosR = Math.cos(m.roll);
   out.rotation = m.roll;
+  const wgt = CONFIG.YAW_WEIGHT[kind] ?? 1;
+  out.yaw = m.yaw * wgt;
+  out.pitch = m.pitch * wgt;
   switch (kind) {
     case 'fangs':
-      out.x = m.lipX;
-      out.y = m.lipY;
+      out.x = m.fangX;
+      out.y = m.fangY;
+      out.rotation = m.fangRoll;
       out.width = CONFIG.FANG_WIDTH_PER_MOUTH * m.mouthWidth;
       return true;
     case 'collar': {
@@ -193,8 +250,10 @@ export function placeItem(item: LensItem, m: FaceMetrics, shoulder: number | nul
     }
     case 'hat': {
       const rise = CONFIG.HAT_RISE_FACES * m.faceWidth;
-      out.x = m.topX + sinR * rise;
-      out.y = m.topY - cosR * rise;
+      // The hat also slides along the eye line with yaw so it sits on the turning skull.
+      const shift = CONFIG.HAT_YAW_SHIFT_FACES * m.faceWidth * Math.sin(m.yaw);
+      out.x = m.topX + sinR * rise + cosR * shift;
+      out.y = m.topY - cosR * rise + sinR * shift;
       out.width = (item.widthPerFace ?? CONFIG.HAT_WIDTH_PER_FACE) * m.faceWidth;
       return true;
     }
@@ -227,6 +286,8 @@ export interface ItemState {
   fy: OneEuroFilter;
   fw: OneEuroFilter;
   fr: OneEuroAngleFilter;
+  fyaw: OneEuroFilter;
+  fpitch: OneEuroFilter;
   primed: boolean;
 }
 
@@ -242,6 +303,8 @@ function makeState(item: LensItem, kind: AccessoryKind): ItemState {
     fy: new OneEuroFilter(c.ACCESSORY_MIN_CUTOFF, c.ACCESSORY_BETA, c.ACCESSORY_D_CUTOFF),
     fw: new OneEuroFilter(c.ACCESSORY_MIN_CUTOFF, c.ACCESSORY_BETA, c.ACCESSORY_D_CUTOFF),
     fr: new OneEuroAngleFilter(c.ACCESSORY_MIN_CUTOFF, c.ACCESSORY_BETA, c.ACCESSORY_D_CUTOFF),
+    fyaw: new OneEuroFilter(c.HEAD_MIN_CUTOFF, c.HEAD_BETA, c.ACCESSORY_D_CUTOFF),
+    fpitch: new OneEuroFilter(c.HEAD_MIN_CUTOFF, c.HEAD_BETA, c.ACCESSORY_D_CUTOFF),
     primed: false,
   };
 }
@@ -259,6 +322,8 @@ export class AccessoryTracker {
   private lastMs = -1;
   private faceWasLost = true;
   private faceOk = false;
+  private lostForMs = 0;
+  private readonly euler = createEuler();
 
   /** Raw face geometry of the last `update`. Valid only while `hasFace` is true. */
   get faceMetrics(): Readonly<FaceMetrics> {
@@ -281,33 +346,60 @@ export class AccessoryTracker {
 
   /**
    * `face` is the 478 mirrored landmarks or null, `pose` the 33 pose landmarks or null, `w` x `h` the lens canvas.
+   * `matrix` is the facial transformation matrix (4x4 column major, unmirrored camera space) or null; `mirror` says
+   * whether the tracker mirrors landmarks (front camera), so yaw and roll of the matrix flip sign to match them.
+   * Without a matrix yaw and pitch come from the landmarks.
    * Returns true when a face is being tracked.
    */
-  update(face: readonly Landmark[] | null, jawOpen: number, pose: readonly Landmark[] | null, w: number, h: number, nowMs: number): boolean {
+  update(
+    face: readonly Landmark[] | null,
+    jawOpen: number,
+    pose: readonly Landmark[] | null,
+    w: number,
+    h: number,
+    nowMs: number,
+    matrix: ArrayLike<number> | null = null,
+    mirror = true,
+  ): boolean {
     const dt = this.lastMs < 0 ? 0 : clamp(nowMs - this.lastMs, 0, 250);
     this.lastMs = nowMs;
     const step = CONFIG.ACCESSORY_FADE_MS > 0 ? dt / CONFIG.ACCESSORY_FADE_MS : 1;
     const ok = face !== null && computeFaceMetrics(face, w, h, this.metrics);
     this.faceOk = ok;
     if (!ok) {
+      // Hold the last placement for ACCESSORY_LOST_HOLD_MS, then fade out over ACCESSORY_LOST_FADE_MS.
+      if (!this.faceWasLost) this.lostForMs = 0;
+      else this.lostForMs += dt;
+      const fading = this.lostForMs > CONFIG.ACCESSORY_LOST_HOLD_MS;
       for (const s of this.states) {
-        s.shown = false;
-        s.alpha = Math.max(0, s.alpha - step);
-        s.primed = false;
+        if (fading) {
+          s.alpha = stepFade(s.alpha, 0, dt, CONFIG.ACCESSORY_LOST_FADE_MS);
+          if (s.alpha <= 0) s.primed = false;
+        }
+        if (s.alpha <= 0) s.shown = false;
       }
       this.faceWasLost = true;
       return false;
     }
     if (this.faceWasLost) {
+      // Face (back) after a loss: snap to the new place (filters reset), no glide from the old one.
       for (const s of this.states) {
         s.fx.reset();
         s.fy.reset();
         s.fw.reset();
         s.fr.reset();
-        s.primed = false;
-        s.alpha = 0;
+        s.fyaw.reset();
+        s.fpitch.reset();
+        if (s.alpha <= 0) s.primed = false;
       }
       this.faceWasLost = false;
+      this.lostForMs = 0;
+    }
+    if (matrix && eulerFromMatrix(matrix, this.euler)) {
+      mirrorEuler(this.euler, mirror);
+      clampEuler(this.euler);
+      this.metrics.yaw = this.euler.yaw;
+      this.metrics.pitch = this.euler.pitch;
     }
     const shoulder = shoulderWidth(pose, w, h);
     for (const s of this.states) {
@@ -317,6 +409,8 @@ export class AccessoryTracker {
       p.y = s.fy.filter(this.raw.y, nowMs);
       p.width = s.fw.filter(this.raw.width, nowMs);
       p.rotation = s.fr.filter(this.raw.rotation, nowMs);
+      p.yaw = s.fyaw.filter(this.raw.yaw, nowMs);
+      p.pitch = s.fpitch.filter(this.raw.pitch, nowMs);
       s.primed = true;
       s.shown = s.kind === 'fangs' ? fangGate(jawOpen, s.shown) : true;
       s.alpha = clamp(s.alpha + (s.shown ? step : -step), 0, 1);

@@ -40,6 +40,14 @@ function face(cx = 500, cy = 250, fw = 200, roll = 0): Landmark[] {
   put(LM.mouthA, -0.2, 0.3);
   put(LM.mouthB, 0.2, 0.3);
   put(LM.upperLip, 0, 0.27);
+  // Nose tip centred and at the neutral height (0.45 of the way from the eye line to the chin): a level head.
+  put(1, 0, -0.15 + CONFIG.HEAD_PITCH_NEUTRAL_T * 0.85);
+  // Fang anchor landmarks: inner upper lip (82, 13, 312) and outer upper lip (37, 0, 267).
+  put(82, -0.05, 0.27);
+  put(312, 0.05, 0.27);
+  put(37, -0.05, 0.24);
+  put(0, 0, 0.24);
+  put(267, 0.05, 0.24);
   return lm;
 }
 
@@ -78,8 +86,9 @@ describe('placement', () => {
     const p = createPlacement();
     expect(placeItem(item('fangs'), m, null, p)).toBe(true);
     expect(p.width).toBeCloseTo(CONFIG.FANG_WIDTH_PER_MOUTH * 0.4 * 200, 6);
-    expect(p.x).toBeCloseTo(m.lipX, 9);
-    expect(p.y).toBeCloseTo(m.lipY, 9);
+    // Intentional change (FEAT-005): the anchor is the weighted mean of the upper lip landmarks (fangX, fangY).
+    expect(p.x).toBeCloseTo(m.fangX, 9);
+    expect(p.y).toBeCloseTo(m.fangY, 9);
     expect(p.rotation).toBeCloseTo(0.2, 6);
   });
 
@@ -237,7 +246,8 @@ describe('accessory tracker', () => {
     t.setItems(vampire);
     let now = run(t, face(300, 250, 200), 0, 0, 20);
     expect(t.update(null, 0, null, W, H, now)).toBe(false);
-    now = run(t, null, 0, now, 10);
+    // Intentional change (FEAT-005): hold 150 ms then fade over 250 ms, so the sprite is gone after about 400 ms.
+    now = run(t, null, 0, now, 20);
     expect(state(t, 'clip_bat').alpha).toBe(0);
     const before = state(t, 'clip_bat').place.x;
     t.update(face(800, 250, 200), 0, null, W, H, now + 1000);

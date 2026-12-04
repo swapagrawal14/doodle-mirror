@@ -807,6 +807,8 @@ async function boot(): Promise<void> {
         w,
         h,
         now,
+        face && face.hasMatrix ? face.matrix : null,
+        activeTracker ? activeTracker.mirror : true,
       );
     }
     const fxReady = fxOn ? fxSprites : null;
