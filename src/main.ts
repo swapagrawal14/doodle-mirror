@@ -24,7 +24,7 @@ import { ResGovernor } from './render/res-governor';
 import { LensRenderer } from './render/lens';
 import { Costumes } from './render/costumes';
 import { Head3D } from './render/head-3d';
-import { isHead3d } from './lens/head-3d-math';
+import { anyHead3dVisible, isHead3d } from './lens/head-3d-math';
 import { AccessoryTracker, needsBodyAnchors, type AccessoryKind, type ItemState } from './lens/accessories';
 import { FACE_OVAL } from './lens/face-regions';
 import { createCranium, createSteps, craniumEllipse, planDraw, type PlanOut, type Region } from './lens/occlusion';
@@ -157,11 +157,19 @@ async function boot(): Promise<void> {
   if (!occCtx) throw new Error('Canvas 2D is not available in this browser');
   const occKinds: AccessoryKind[] = [];
   // 3D head pass (WebGL2 depth test against the face mesh). Null when WebGL2 setup fails: the Canvas2D occluder below stays.
+  // ?head3d=0 forces the 2D occluder (URL only, never stored), to isolate a problem in the unverified 3D pass.
   let head3d: Head3D | null = null;
-  try {
-    head3d = new Head3D();
-  } catch (err) {
-    console.warn('3D head pass unavailable, using the 2D occluder', err);
+  if (resolveFlag('head3d', window.location.search, null, true)) {
+    try {
+      head3d = new Head3D();
+      const h3 = head3d;
+      // Free the extra GL context on page teardown (not when the page goes into the back/forward cache).
+      window.addEventListener('pagehide', (e) => {
+        if (!e.persisted) h3.dispose();
+      });
+    } catch (err) {
+      console.warn('3D head pass unavailable, using the 2D occluder', err);
+    }
   }
   let head3dBounce = false;
   const head3dShifted = (k: AccessoryKind): boolean => head3dBounce && bounces(k);
@@ -1045,12 +1053,16 @@ async function boot(): Promise<void> {
     if (bouncing) bounceShift(bounce.offset, accessories.faceMetrics.faceWidth, accessories.faceMetrics.roll, shift);
     head3dBounce = bouncing;
     const lms3d = tracking && latest?.hasFace ? latest.face.landmarks : null;
+    // With no head item on screen the depth pass and the canvas copy are skipped; the other pieces are drawn as usual.
+    const noHead3d = accessories.hasFace && !anyHead3dVisible(accessories.states);
     if (
       accessories.hasFace &&
       !(lowPowerOn && lowPower.active) &&
       head3d &&
+      head3d.usable &&
       lms3d &&
-      head3d.render(
+      (noHead3d ||
+        head3d.render(
         accessories.states,
         head3dSprite,
         lms3d,
@@ -1061,14 +1073,14 @@ async function boot(): Promise<void> {
         shift.x,
         shift.y,
         head3dShifted,
-      )
+      ))
     ) {
       // 3D head pieces were depth tested against the face mesh on their own canvas. Fangs and other pieces stay 2D.
       for (const s of accessories.states) {
         if (s.kind === 'collar' || s.kind === 'torso' || isHead3d(s.kind)) continue;
         drawPiece(c, s, 'all', bouncing);
       }
-      lensCtx.drawImage(head3d.canvas, 0, 0);
+      if (!noHead3d) lensCtx.drawImage(head3d.canvas, 0, 0);
     } else if (accessories.hasFace && !(lowPowerOn && lowPower.active)) {
       // Head occlusion (2D fallback): back pieces, then the head (mesh outline of the picture so far), then front pieces.
       const sts = accessories.states;

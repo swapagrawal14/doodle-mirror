@@ -42,6 +42,7 @@ All features after the base lens are **off by default**. Turn them on with their
 | `?onboarding=0` | Skip the first-run cards |
 | `?lowpower=1` | Low power mode: cut-out and face paint update every 2nd frame |
 | `?look=clean`, `low`, `medium`, `strong` | Doodle Lens look (default `clean`: real camera pixels, no ink. Low, Medium and Strong are the optional cartoon looks. Also remembered in localStorage and set by the Look buttons) |
+| `?head3d=0` | Dev switch: force the Canvas2D head occluder instead of the WebGL2 depth pass for hats, hood, horns and stem (default on, URL only, never stored). Use it to tell whether a wrong hat comes from the unverified 3D pass |
 | `?debug=1` | Small fps badge top right: render fps, detect fps, resolution scale, output size, delegate, current look, colour grade id and which models are scheduled (face, seg, pose, hand) |
 | keys `1` `2` `3` | Switch costume (default, vampire, ghost) |
 | `P` | Toggle Puppet mode |

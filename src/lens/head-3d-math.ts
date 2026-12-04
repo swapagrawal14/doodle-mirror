@@ -14,6 +14,15 @@ export function isHead3d(kind: AccessoryKind): boolean {
   return kind === 'hat' || kind === 'hood' || kind === 'clip' || kind === 'clipRight' || kind === 'forehead';
 }
 
+/** True when some state is a 3D head kind that is visible and primed (the pass draws nothing otherwise). */
+export function anyHead3dVisible(states: readonly { kind: AccessoryKind; alpha: number; primed: boolean }[]): boolean {
+  for (let i = 0; i < states.length; i++) {
+    const s = states[i];
+    if (isHead3d(s.kind) && s.alpha > 0.01 && s.primed) return true;
+  }
+  return false;
+}
+
 /** Vertices of the occluder: the 468 face mesh points plus the cranium ring (one per face oval point). */
 export const OCCLUDER_VERTEX_COUNT = FACE_VERTEX_COUNT + FACE_OVAL.length;
 /** Triangles of the cranium ring (two per oval segment). */

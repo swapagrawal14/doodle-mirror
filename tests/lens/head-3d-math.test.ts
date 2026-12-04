@@ -11,6 +11,7 @@ import {
   createAxes,
   depthBias,
   depthPasses,
+  anyHead3dVisible,
   isHead3d,
   landmarkDepth,
   meshDepthAt,
@@ -253,5 +254,15 @@ describe('kinds and bias', () => {
     expect(depthBias('hood', 100)).toBeGreaterThan(depthBias('hat', 100));
     const lm = sphereFace();
     expect(anchorDepth(lm, W, 'hat', 100)).toBeCloseTo(lm[10].z * W - depthBias('hat', 100));
+  });
+});
+
+describe('anyHead3dVisible', () => {
+  it('is true only for a visible, primed head kind', () => {
+    expect(anyHead3dVisible([])).toBe(false);
+    expect(anyHead3dVisible([{ kind: 'fangs', alpha: 1, primed: true }])).toBe(false);
+    expect(anyHead3dVisible([{ kind: 'hat', alpha: 0, primed: true }])).toBe(false);
+    expect(anyHead3dVisible([{ kind: 'hat', alpha: 1, primed: false }])).toBe(false);
+    expect(anyHead3dVisible([{ kind: 'fangs', alpha: 1, primed: true }, { kind: 'hood', alpha: 0.5, primed: true }])).toBe(true);
   });
 });
