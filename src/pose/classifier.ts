@@ -59,8 +59,42 @@ function diagonalArm(a: ArmFeatures, sign: number): number {
 
 const covers = (a: ArmFeatures, r: Ramp): number => ramp(r, Math.min(a.faceDist, a.palmFaceDist));
 
+/** An open hand raised beside the head (not above it), moving sideways. */
+function closeUpWave(a: ArmFeatures, noseX: number): number {
+  if (!a.hasHand) return 0;
+  const beside = ramp(P.CLOSEUP_WAVE_LATERAL_RAMP, Math.abs(a.wx - noseX));
+  const notAbove = 1 - ramp(P.CLOSEUP_WAVE_TOO_HIGH_RAMP, a.aboveNose);
+  const notLow = ramp(P.CLOSEUP_WAVE_LOW_RAMP, a.aboveNose);
+  const motion = P.WAVE_STILL_FLOOR + (1 - P.WAVE_STILL_FLOOR) * ramp(P.WAVE_MOTION_RAMP, a.xRange);
+  const palm = a.hand.palmOpen ? 1 : 0.4;
+  return beside * notAbove * notLow * motion * palm;
+}
+
+/** Head-only frame: only facepalm, wave and hands_up are reachable, from face and hand landmarks. */
+function scoreCloseUp(f: PoseFeatures, out: PoseScores): PoseScores {
+  const L = f.left;
+  const R = f.right;
+  out.point = 0;
+  out.thumbs_up = 0;
+  out.open_arms = 0;
+  out.dab = 0;
+  out.hands_up = Math.max(
+    L.hasHand ? ramp(P.CLOSEUP_HANDS_UP_RAMP, L.aboveNose) : 0,
+    R.hasHand ? ramp(P.CLOSEUP_HANDS_UP_RAMP, R.aboveNose) : 0,
+  );
+  out.wave = Math.max(closeUpWave(L, f.noseX), closeUpWave(R, f.noseX));
+  out.facepalm = Math.max(
+    L.hasHand ? covers(L, P.FACEPALM_RAMP) : 0,
+    R.hasHand ? covers(R, P.FACEPALM_RAMP) : 0,
+  );
+  const best = Math.max(out.wave, out.hands_up, out.facepalm);
+  out.idle = Math.max(CONFIG.IDLE_THRESHOLD, 1 - P.IDLE_SUPPRESSION * best);
+  return out;
+}
+
 /** Scores all 8 poses in 0..1 into `out` (reused). Assumes f.valid. */
 export function scorePoses(f: PoseFeatures, out: PoseScores): PoseScores {
+  if (f.closeUp) return scoreCloseUp(f, out);
   const L = f.left;
   const R = f.right;
 

@@ -123,7 +123,7 @@ async function boot(): Promise<void> {
   let tracking = false;
 
   const render = (now: number): void => {
-    if (!tracking) character.setFace(eyes.update(null, now), 'smile', false);
+    if (!tracking) character.setFace(eyes.update(null, now), 'M', false);
     const { ctx } = stage;
     background.draw(ctx, now);
     character.draw(ctx, now);
@@ -150,7 +150,7 @@ async function boot(): Promise<void> {
         const face = result.hasFace ? result.face : null;
         character.setFace(
           eyes.update(face, now, aspect),
-          visemes.update(face ? face.blendshapes : null),
+          visemes.update(face ? face.blendshapes : null, now, features.faceCovered),
           face !== null,
         );
         debug.update({

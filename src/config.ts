@@ -10,8 +10,8 @@ export const CONFIG = {
   // Pose hysteresis (animation.md)
   /** A candidate must beat the current pose's score by this margin to switch. */
   SWITCH_MARGIN: 0.15,
-  /** Consecutive frames a candidate must win before switching (6 at 30 fps = 0.2 s). */
-  CONFIRM_FRAMES: 6,
+  /** Consecutive frames a candidate must win before switching (4 at 30 fps = about 0.13 s). */
+  CONFIRM_FRAMES: 4,
   /** After a switch, stay at least this many frames (9 at 30 fps = 0.3 s). */
   MIN_HOLD_FRAMES: 9,
   /** Seconds without a tracked person before returning to idle. */
@@ -45,8 +45,14 @@ export const CONFIG = {
   VISEME_LAUGH_JAW: 0.55,
   /** Smile blendshape above this counts as smiling for laugh/smile. */
   VISEME_SMILE: 0.45,
-  /** funnel/pucker above this is O. */
-  VISEME_ROUND: 0.35,
+  /** mouthFunnel above this is O on its own. */
+  VISEME_FUNNEL_O: 0.45,
+  /** mouthPucker above this is O only together with a little jaw opening. */
+  VISEME_PUCKER_O: 0.6,
+  /** jawOpen must exceed this for pucker to count as O (closed lips never show O). */
+  VISEME_PUCKER_MIN_JAW: 0.08,
+  /** Keep the last viseme this long (ms) when the face is lost or covered, then go neutral (M). */
+  VISEME_LOST_HOLD_MS: 300,
   /** jawOpen above this is A. */
   VISEME_JAW_A: 0.35,
   /** mouthStretch above this with a small jaw is E. */
@@ -111,7 +117,7 @@ export type Config = typeof CONFIG;
 /** Feature extraction and pose scoring tunables (units: shoulder widths, origin at shoulder midpoint, y down). */
 export const POSE_CONFIG = {
   /** Shoulder landmarks below this visibility mean no usable person. */
-  MIN_SHOULDER_VISIBILITY: 0.5,
+  MIN_SHOULDER_VISIBILITY: 0.35,
   /** Wrist below this visibility is treated as hanging down out of frame. */
   MIN_WRIST_VISIBILITY: 0.3,
   /** Face width fallback when ears are not visible. */
@@ -170,6 +176,20 @@ export const POSE_CONFIG = {
   DAB_LATERAL_RAMP: [0.8, 1.4],
   /** How strongly a diagonal other arm suppresses facepalm. */
   FACEPALM_DAB_PENALTY: 0.8,
+  /** Close-up fallback: shoulder width as a multiple of face width (ear to ear). */
+  CLOSEUP_SHOULDER_PER_FACE: 2.6,
+  /** Close-up fallback: shoulder line sits this many face widths below the nose. */
+  CLOSEUP_SHOULDER_DROP_FACES: 1.5,
+  /** Close-up hands_up: wrist above the nose (shoulder widths), above the top of the head. */
+  CLOSEUP_HANDS_UP_RAMP: [0.3, 0.7],
+  /** Close-up wave: horizontal distance from the nose (shoulder widths) that counts as beside the head. */
+  CLOSEUP_WAVE_LATERAL_RAMP: [0.15, 0.45],
+  /** Close-up wave: wrist above the nose beyond this is hands_up, not wave. */
+  CLOSEUP_WAVE_TOO_HIGH_RAMP: [0.5, 0.9],
+  /** Close-up wave: wrist below the nose by more than this (shoulder widths) is not beside the head. */
+  CLOSEUP_WAVE_LOW_RAMP: [-0.9, -0.4],
+  /** A palm or wrist closer than this to the nose (face widths) counts as covering the face (mouth cues are untrusted). */
+  FACE_COVERED_DIST: 1.0,
   /** Idle = max(IDLE_THRESHOLD, 1 - IDLE_SUPPRESSION * best other score). */
   IDLE_SUPPRESSION: 0.9,
 } as const;
