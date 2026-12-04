@@ -1,12 +1,51 @@
+<p align="center">
+  <img src="docs/banner.png" alt="Doodle Mirror: a Halloween costume lens in your browser" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://swapagrawal14.github.io/doodle-mirror/?costumes=1&paint=1&fx=1&sfx=1&booth=1&runway=1"><b>🎃 Try it live (all costumes on)</b></a> ·
+  <a href="https://swapagrawal14.github.io/doodle-mirror/">Plain version</a> ·
+  <a href="#built-with-kiro">Built with Kiro</a>
+</p>
+
+<p align="center">
+  <img alt="Kiroween 2026" src="https://img.shields.io/badge/Kiroween-2026-ff7a1a">
+  <img alt="Category" src="https://img.shields.io/badge/category-Costume%20Contest-b48cff">
+  <img alt="Runs on device" src="https://img.shields.io/badge/runs-on%20device-3ddc84">
+  <img alt="Built with Kiro" src="https://img.shields.io/badge/built%20with-Kiro-ffd23f">
+  <img alt="MIT" src="https://img.shields.io/badge/license-MIT-lightgrey">
+</p>
+
 # Doodle Mirror 🎃
 
-**Your hand-drawn doodle twin, in costume, mirroring you live in the browser.**
+**A Halloween costume lens that runs in your phone's browser.** Open the link, allow the camera, and hand-drawn doodle costumes lock onto your face: devil horns, a witch hat, a pumpkin head, a ghost hood, a skeleton with a ribcage and a haunted night behind you. No app, no account, no upload.
 
 Kiroween 2026 entry · Costume Contest · by Swapnil Agrawal
 
-Stand in front of your webcam. In **Doodle Lens** (the default) your own camera image becomes a hand-drawn doodle, in costume, in front of a haunted background. A **Puppet** button switches to the second mode, where a drawn character copies your pose, blinks when you blink and moves her mouth when you talk. Switch costumes between doodle, vampire and ghost, then record a 9:16 clip with your voice (or a haunted version of it) and post it.
+<p align="center">
+  <img src="docs/demo.gif" alt="Doodle Mirror switching costumes live" width="300">
+</p>
 
-> Live demo: [https://swapagrawal14.github.io/doodle-mirror/](https://swapagrawal14.github.io/doodle-mirror/)
+## Costumes
+
+<p align="center"><img src="docs/costumes.jpg" alt="Devil, Witch, Pumpkin, Ghost and Skeleton costumes" width="100%"></p>
+
+| Costume | What you get |
+|---|---|
+| Doodle Swapnil | Tulip hair clip, the artist's own doodle look |
+| Vampire | Collar, bat clip, fangs that show when you talk |
+| Ghost | Hood that follows your face, ghost clip |
+| Witch | Pointy hat, broom clip, green face paint |
+| Pumpkin | Stem and carved pumpkin face paint |
+| Skeleton | Bone collar, ribcage on your body, skull paint, haunted background |
+| Mummy | Wraps that follow your face, forehead bandage |
+| Devil | Horns, tail clip, red face paint |
+
+## How to use it
+1. Open the [live link](https://swapagrawal14.github.io/doodle-mirror/?costumes=1&paint=1&fx=1&sfx=1&booth=1&runway=1) on your phone (Chrome on Android works best) and tap **Start mirror**.
+2. Swipe the costume bar at the bottom and tap a costume.
+3. Tap **More** for face paint (sugar skull, skeleton, witch green and more), spooky effects, monster voice, the photo booth and **Runway**, a 30 second show of every costume.
+4. Tap **Record** to save a clip with your voice.
 
 ## Features and controls
 <!-- features:start -->
@@ -52,7 +91,10 @@ All features after the base lens are **off by default**. Turn them on with their
 | `B` | Photo booth shutter (booth on) |
 | any key or tap | Stops the runway show |
 
-### Not tested on a device yet
+<details>
+<summary><b>Device test notes</b> (what was built in a sandbox without a phone)</summary>
+
+### Device test notes
 Everything below was built and unit tested in a sandbox without a camera, microphone or phone. The unit tests cover the pure logic only.
 
 - Snap quality pass (`.kiro/specs/snap-quality/`), all unit tested as pure logic only, none seen on a device:
@@ -84,6 +126,67 @@ Everything below was built and unit tested in a sandbox without a camera, microp
   - 30 fps on a mid-range Android phone is a target, not a measurement. Nothing here was timed on a device. The new schedule (face every frame, segmenter every 2nd frame, pose only for the collar or ribcage, hands only with Air doodle or the wave trigger, and no segmenter in Clean unless a collar or ribcage is worn), the 28 fps drop point and the 720 px long side cap are unit tested as logic only. The 9 fps puppet and booth figure was reported by the user and the effect of pose on alternate frames and the `DetectGate` rest in puppet mode is unmeasured. Booth runs on the lens path, so it gets the lens schedule.
   - Skeleton ribcage fit on a moving body (pose indices 11, 12, 23, 24, hips estimated when out of frame), the pumpkin head frame while the head turns, and the costume switch fade, pop and poof timing.
 - That the Kiro hooks in `.kiro/hooks/` fire on save inside Kiro.
+
+</details>
+
+## Built with Kiro
+All app code was written by Kiro from specs: **13 specs** in `.kiro/specs/`, **4 steering docs** in `.kiro/steering/` and **5 hooks** in `.kiro/hooks/`.
+
+- **Spec-driven:** `.kiro/specs/doodle-mirror/` (requirements, design, tasks) was the plan. Kiro implemented its 8 tasks in order, one commit per task, ticking the box in `tasks.md` as each finished. The items under "Cut for the deadline" (haunt voice, mic mouth fallback, smear transition) were left out on purpose.
+- **Steering:** `product.md`, `tech.md`, `structure.md` and `animation.md` set the rules the code follows: one complete pose drawing at a time (no limb rotation, no puppet joints), art read only through `assets/manifest.json`, everything on device, every tunable number in `src/config.ts`.
+- **Hooks:** `lint-and-test.json` runs lint and tests after each task; `validate-manifest.json` re-checks the asset manifest when it changes; `test-on-save.json` runs the tests when a file in `src/` is saved; `check-lens.json` runs `npm run check:lens` (`scripts/check-lens.mjs`) when `lens.json` or a lens PNG is saved; `readme-features.json` runs `npm run readme:features` (`scripts/gen-readme-features.mjs`) to rewrite the feature list above when a spec's `requirements.md` is saved.
+- **Usage log:** `.kiro/KIRO_USAGE.md` lists per feature the spec, steering, hooks, commit and what is untested on device, and says where the repository cannot show what a human tuned.
+- **Fixtures instead of guessing:** the pose classifier is tested with synthetic landmark fixtures in `tests/fixtures/poses/`, one per pose, and each must score its own pose highest.
+
+## Privacy
+- **Everything runs on your device.** Face, hand and pose tracking use MediaPipe Tasks Vision in the browser (WebAssembly/WebGL).
+- Video, audio and recordings never leave your computer. There is no server, no analytics and no account.
+- Model files are served from this site itself; the app makes no third-party requests.
+- Clips are saved only when you click download.
+
+## How the lens works
+1. **Camera:** the browser asks for 1280x720 at 30 fps, only after you tap Start mirror.
+2. **Track:** MediaPipe Face Landmarker finds 478 face points; the selfie segmenter cuts you out when a costume needs the haunted background, and pose runs only for the collar and ribcage.
+3. **Place:** each costume piece is anchored to face landmarks, turned with your head and smoothed with a One Euro filter so it does not jitter.
+4. **Draw:** WebGL2 draws the camera picture with light skin smoothing and a colour grade per costume, then the paint, stickers and effects on top.
+5. **Record:** MediaRecorder saves the lens output (never the raw camera) with your voice or a monster voice.
+
+## How puppet mode works
+1. **Track:** MediaPipe Face, Hand and Pose Landmarkers read the webcam frame.
+2. **Understand:** landmarks become normalised features (arm angles, wrist height, finger states).
+3. **Choose a pose:** a scorer rates all 8 drawn poses; hysteresis and a minimum hold stop flicker.
+4. **Draw:** the chosen drawing lands on the beat with an eased squash-and-settle, plus breathing and sway on the whole drawing.
+5. **Face:** eye-aspect ratio picks open/half/closed eyes; face blendshapes pick the mouth (A, E, O, M, smile, laugh).
+6. **Costume:** each skin is a full pose pack plus face patches, described in `assets/manifest.json`.
+7. **Scene and clip:** fog, bats, candle flicker and moon over a haunted background; MediaRecorder captures the 1080x1920 stage with mic audio, optionally through a WebAudio "haunt" voice.
+
+Stack: Vite, TypeScript, Canvas2D, MediaPipe Tasks Vision, WebAudio, MediaRecorder. Static deploy on GitHub Pages (a push to `main` deploys).
+
+## Run it
+Needs Node 20+ (tested on Node 22) and a webcam. The browser asks for camera access only after you press **Start mirror**.
+
+```bash
+npm install
+npm run fetch-models   # downloads the MediaPipe models into public/models and copies the WASM into public/wasm
+npm run dev            # Vite dev server, usually http://localhost:5173
+```
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Vite dev server (serves `assets/`, `public/models`, `public/wasm`) |
+| `npm run build` | `fetch-models`, a strict type check, then `vite build` into `dist/` |
+| `npm run preview` | Serves the built `dist/` |
+| `npm run lint` | ESLint (typescript-eslint, flat config) |
+| `npm test` | Vitest unit tests (manifest, classifier, hysteresis, eyes, visemes, transitions, recorder helpers, rig solver, lens math, accessory placement, lens.json, and more per feature) |
+| `npm run check:lens` | Checks `assets/lens/lens.json` against the PNG files (sizes, anchors, skins, paints) |
+| `npm run readme:features` | Rewrites the feature list in this README from `.kiro/specs/*/requirements.md` (`-- --check` only verifies) |
+
+Controls: keys `1` `2` `3` switch costume, `P` toggles Puppet mode, `R` records (30 s max, WebM or MP4 with mic audio; the lens canvas size in lens mode, 1080x1920 in puppet mode), `C` shows the camera picture-in-picture, `D` shows the debug overlay (landmarks, pose scores, EAR, viseme).
+
+Deploy: a push to `main` builds and publishes the site to GitHub Pages (`.github/workflows/pages.yml`). `vercel.json` is also set up for a static Vercel deploy (`npm run build`, output `dist/`). It also sends a `connect-src 'self'` Content-Security-Policy, so the browser blocks any request that is not to this site.
+
+<details>
+<summary><b>Technical deep dive: Doodle Lens, Puppet rig and pose mode</b></summary>
 
 ## Doodle Lens (default)
 A Snapchat-lens style mode: your live camera is the animation, so every gesture and expression is 1:1.
@@ -133,45 +236,7 @@ Puppet mode is a live 1:1 mirror. The character is cut into a body, two arms and
 ## Pose mode (legacy)
 Pose mode was the first version. Most webcam avatars are puppets: stretchy limbs and visible joints that wobble with every tracking glitch. Doodle Mirror animates **pose first**, the way hand-drawn cartoons are made. Every frame is a complete drawing. Your body only *chooses* which drawing to show (idle, wave, point, thumbs up, hands up, open arms, facepalm, dab), and a calm state machine switches between them with a little squash-and-settle. Eyes and mouth are drawn patches on top, so the doodle still blinks and lip-syncs live.
 
-## Privacy
-- **Everything runs on your device.** Face, hand and pose tracking use MediaPipe Tasks Vision in the browser (WebAssembly/WebGL).
-- Video, audio and recordings never leave your computer. There is no server, no analytics and no account.
-- Model files are served from this site itself; the app makes no third-party requests.
-- Clips are saved only when you click download.
-
-## How it works
-1. **Track:** MediaPipe Face, Hand and Pose Landmarkers read the webcam frame.
-2. **Understand:** landmarks become normalised features (arm angles, wrist height, finger states).
-3. **Choose a pose:** a scorer rates all 8 drawn poses; hysteresis and a minimum hold stop flicker.
-4. **Draw:** the chosen drawing lands on the beat with an eased squash-and-settle, plus breathing and sway on the whole drawing.
-5. **Face:** eye-aspect ratio picks open/half/closed eyes; face blendshapes pick the mouth (A, E, O, M, smile, laugh).
-6. **Costume:** each skin is a full pose pack plus face patches, described in `assets/manifest.json`.
-7. **Scene and clip:** fog, bats, candle flicker and moon over a haunted background; MediaRecorder captures the 1080x1920 stage with mic audio, optionally through a WebAudio "haunt" voice.
-
-Stack: Vite, TypeScript, Canvas2D, MediaPipe Tasks Vision, WebAudio, MediaRecorder. Static deploy on Vercel.
-
-## Run it
-Needs Node 20+ (tested on Node 22) and a webcam. The browser asks for camera access only after you press **Start mirror**.
-
-```bash
-npm install
-npm run fetch-models   # downloads the MediaPipe models into public/models and copies the WASM into public/wasm
-npm run dev            # Vite dev server, usually http://localhost:5173
-```
-
-| Command | What it does |
-|---|---|
-| `npm run dev` | Vite dev server (serves `assets/`, `public/models`, `public/wasm`) |
-| `npm run build` | `fetch-models`, a strict type check, then `vite build` into `dist/` |
-| `npm run preview` | Serves the built `dist/` |
-| `npm run lint` | ESLint (typescript-eslint, flat config) |
-| `npm test` | Vitest unit tests (manifest, classifier, hysteresis, eyes, visemes, transitions, recorder helpers, rig solver, lens math, accessory placement, lens.json, and more per feature) |
-| `npm run check:lens` | Checks `assets/lens/lens.json` against the PNG files (sizes, anchors, skins, paints) |
-| `npm run readme:features` | Rewrites the feature list in this README from `.kiro/specs/*/requirements.md` (`-- --check` only verifies) |
-
-Controls: keys `1` `2` `3` switch costume, `P` toggles Puppet mode, `R` records (30 s max, WebM or MP4 with mic audio; the lens canvas size in lens mode, 1080x1920 in puppet mode), `C` shows the camera picture-in-picture, `D` shows the debug overlay (landmarks, pose scores, EAR, viseme).
-
-Deploy: `vercel.json` is set up for a static Vercel deploy (`npm run build`, output `dist/`). It also sends a `connect-src 'self'` Content-Security-Policy, so the browser blocks any request that is not to this site.
+</details>
 
 ## Art
 All character art is Swapnil's doodle character (bold black outlines, big round eyes, pink tulip, hot pink + sunny yellow). Doodle Lens costume pieces live in `assets/lens/` (read through `lens.json`) and the background in `assets/bg/haunted.png`. Poses and face patches live in `assets/skins/<skin>/`, all on one canvas size and floor line. Rig cut-outs live in `assets/rig/` (`<skin>_body.png`, `<skin>_armL/R.png`, `<skin>_sleeveL/R.png`, `rig.json`).
@@ -184,12 +249,10 @@ All character art is Swapnil's doodle character (bold black outlines, big round 
 
 The art was prepared before the build (AI-assisted drawings of Swapnil's own doodle character from her brand references, keyed, normalised to one floor line and scale, face patches cut from one neutral head per skin). The app code is written in Kiro from the spec.
 
-## Built with Kiro
-- **Spec-driven:** `.kiro/specs/doodle-mirror/` (requirements, design, tasks) was the plan. Kiro implemented its 8 tasks in order, one commit per task, ticking the box in `tasks.md` as each finished. The items under "Cut for the deadline" (haunt voice, mic mouth fallback, smear transition) were left out on purpose.
-- **Steering:** `product.md`, `tech.md`, `structure.md` and `animation.md` set the rules the code follows: one complete pose drawing at a time (no limb rotation, no puppet joints), art read only through `assets/manifest.json`, everything on device, every tunable number in `src/config.ts`.
-- **Hooks:** `lint-and-test.json` runs lint and tests after each task; `validate-manifest.json` re-checks the asset manifest when it changes; `test-on-save.json` runs the tests when a file in `src/` is saved; `check-lens.json` runs `npm run check:lens` (`scripts/check-lens.mjs`) when `lens.json` or a lens PNG is saved; `readme-features.json` runs `npm run readme:features` (`scripts/gen-readme-features.mjs`) to rewrite the feature list above when a spec's `requirements.md` is saved.
-- **Usage log:** `.kiro/KIRO_USAGE.md` lists per feature the spec, steering, hooks, commit and what is untested on device, and says where the repository cannot show what a human tuned.
-- **Fixtures instead of guessing:** the pose classifier is tested with synthetic landmark fixtures in `tests/fixtures/poses/`, one per pose, and each must score its own pose highest.
+## Credits
+- Doodle character, costume art and idea: Swapnil Agrawal.
+- Face, hand, pose and segmentation models: Google MediaPipe Tasks Vision (Apache 2.0).
+- The face in the README images and the demo video is a free stock clip from Pexels (Pexels license), run through the live app with a fake camera.
 
 ## License
 MIT © 2026 Swapnil Agrawal. See [LICENSE](LICENSE).
