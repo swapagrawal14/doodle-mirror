@@ -4,6 +4,7 @@ import { OneEuroAngleFilter, OneEuroFilter } from '../util/oneEuro';
 import { clamp } from '../util/math';
 import { stepFade } from '../util/fade';
 import { switchFade, switchPop } from '../util/switchFade';
+import { MatrixFilter } from './matrix-filter';
 import { clampEuler, createEuler, eulerFromLandmarks, eulerFromMatrix, mirrorEuler } from './head-pose';
 import type { LensItem } from './costumes';
 
@@ -418,6 +419,9 @@ export class AccessoryTracker {
   private faceOk = false;
   private lostForMs = 0;
   private readonly euler = createEuler();
+  private readonly matrixFilter = new MatrixFilter();
+  private readonly filtered = new Float32Array(16);
+  private matrixOk = false;
   private readonly torso = createTorsoFrame();
   /** Time the current item set was chosen (ms), or -1 until the next update. */
   private switchStartMs = -1;
@@ -430,6 +434,16 @@ export class AccessoryTracker {
   /** True when the last `update` found a usable face. */
   get hasFace(): boolean {
     return this.faceOk;
+  }
+
+  /** The One Euro filtered face matrix of the last `update` (column major, unmirrored). Valid while `hasMatrix` is true. */
+  get headMatrix(): Float32Array {
+    return this.filtered;
+  }
+
+  /** True when the last `update` had a face matrix, so yaw and pitch come from the filtered matrix, else the landmarks. */
+  get hasMatrix(): boolean {
+    return this.matrixOk;
   }
 
   setItems(items: readonly LensItem[]): void {
@@ -485,6 +499,7 @@ export class AccessoryTracker {
         if (s.alpha <= 0) s.shown = false;
       }
       this.faceWasLost = true;
+      this.matrixOk = false;
       return false;
     }
     if (this.faceWasLost) {
@@ -499,10 +514,12 @@ export class AccessoryTracker {
         s.fh.reset();
         if (s.alpha <= 0) s.primed = false;
       }
+      this.matrixFilter.reset();
       this.faceWasLost = false;
       this.lostForMs = 0;
     }
-    if (matrix && eulerFromMatrix(matrix, this.euler)) {
+    this.matrixOk = matrix !== null && this.matrixFilter.filter(matrix, nowMs, this.filtered);
+    if (this.matrixOk && eulerFromMatrix(this.filtered, this.euler)) {
       mirrorEuler(this.euler, mirror);
       clampEuler(this.euler);
       this.metrics.yaw = this.euler.yaw;

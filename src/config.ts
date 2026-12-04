@@ -360,6 +360,17 @@ export const CONFIG = {
   HEAD_MAX_PITCH: (35 * Math.PI) / 180,
   HEAD_MIN_CUTOFF: 1.2,
   HEAD_BETA: 0.02,
+  /** One Euro filter of the face transformation matrix: rotation (quaternion components), translation (cm) and scale. */
+  MATRIX_ROT_MIN_CUTOFF: 1.2,
+  MATRIX_ROT_BETA: 0.3,
+  MATRIX_POS_MIN_CUTOFF: 1.0,
+  MATRIX_POS_BETA: 0.05,
+  MATRIX_SCALE_MIN_CUTOFF: 0.8,
+  MATRIX_SCALE_BETA: 0.02,
+  /** Occlusion: yaw (rad) beyond which the far side clip sticker goes behind the head, and the band of a hat hidden behind it. */
+  OCCLUDE_FAR_YAW: (35 * Math.PI) / 180,
+  /** The hat back band starts this many hat widths above the anchor, so the rim inside the head outline is covered. */
+  OCCLUDE_BAND_RISE: 0.02,
   /** Landmark fallback: nose tip height between the eye line (0) and the chin (1) when the head is level. Not device tested. */
   HEAD_PITCH_NEUTRAL_T: 0.45,
   /** Landmark fallback: radians of pitch per unit of nose height change (fraction of eye line to chin). */

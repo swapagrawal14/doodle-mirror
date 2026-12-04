@@ -23,7 +23,9 @@ import { nextFrame, yieldToRender } from './util/yield';
 import { ResGovernor } from './render/res-governor';
 import { LensRenderer } from './render/lens';
 import { Costumes } from './render/costumes';
-import { AccessoryTracker, needsBodyAnchors } from './lens/accessories';
+import { AccessoryTracker, needsBodyAnchors, type AccessoryKind, type ItemState } from './lens/accessories';
+import { FACE_OVAL } from './lens/face-regions';
+import { createSteps, planDraw, type PlanOut, type Region } from './lens/occlusion';
 import { EXTRA_COSTUMES, costumePaint, extraItemIds, isExtraCostume, itemsForSkin, puppetSkinFor, type CostumeId } from './lens/costumes';
 import { createCostumeToggle } from './ui/costume-controls';
 import { Segmenter } from './tracking/segmenter';
@@ -144,6 +146,22 @@ async function boot(): Promise<void> {
   let renderMs = 0;
   let lastRafMs = 0;
   /** Collar pass: the person layer is kept here so the face can be redrawn over the collar. */
+  // Head occlusion: a copy of the picture before the accessories, put back over the pieces that sit behind the head.
+  const occLayer = document.createElement('canvas');
+  const occCtx = occLayer.getContext('2d');
+  if (!occCtx) throw new Error('Canvas 2D is not available in this browser');
+  const occKinds: AccessoryKind[] = [];
+  const drawPiece = (c: Costumes, s: ItemState, region: Region, bouncing: boolean): void => {
+    if (bouncing && bounces(s.kind)) {
+      // Offset for this draw only: the smoothed placement is left alone.
+      s.place.x += shift.x;
+      s.place.y += shift.y;
+      c.drawRegion(lensCtx, s, region);
+      s.place.x -= shift.x;
+      s.place.y -= shift.y;
+    } else c.drawRegion(lensCtx, s, region);
+  };
+  const occPlan: PlanOut = { steps: [], count: 0 };
   const personLayer = document.createElement('canvas');
   const personCtx = personLayer.getContext('2d');
   if (!personCtx) throw new Error('Canvas 2D is not available in this browser');
@@ -955,16 +973,44 @@ async function boot(): Promise<void> {
     }
     const bouncing = fxLive && policy.shake && bounce.active;
     if (bouncing) bounceShift(bounce.offset, accessories.faceMetrics.faceWidth, accessories.faceMetrics.roll, shift);
-    for (const s of accessories.states) {
-      if ((s.kind === 'collar' || s.kind === 'torso')) continue;
-      if (bouncing && bounces(s.kind)) {
-        // Offset for this draw only: the smoothed placement is left alone.
-        s.place.x += shift.x;
-        s.place.y += shift.y;
-        c.draw(lensCtx, s);
-        s.place.x -= shift.x;
-        s.place.y -= shift.y;
-      } else c.draw(lensCtx, s);
+    if (accessories.hasFace && !(lowPowerOn && lowPower.active)) {
+      // Head occlusion: back pieces, then the head (mesh outline of the picture so far), then front pieces.
+      const sts = accessories.states;
+      if (occKinds.length !== sts.length) {
+        occKinds.length = sts.length;
+        occPlan.steps = createSteps(sts.length);
+      }
+      for (let i = 0; i < sts.length; i++) occKinds[i] = sts[i].kind;
+      planDraw(occKinds, accessories.faceMetrics.yaw, occPlan);
+      if (occLayer.width !== w || occLayer.height !== h) {
+        occLayer.width = w;
+        occLayer.height = h;
+      }
+      occCtx.clearRect(0, 0, w, h);
+      occCtx.drawImage(lensCtx.canvas, 0, 0);
+      const lms = tracking && latest?.hasFace ? latest.face.landmarks : null;
+      for (let i = 0; i < occPlan.count; i++) {
+        const st = occPlan.steps[i];
+        if (st.type === 'item') drawPiece(c, sts[st.index], st.region, bouncing);
+        else if (lms) {
+          lensCtx.save();
+          lensCtx.beginPath();
+          for (let j = 0; j < FACE_OVAL.length; j++) {
+            const q = lms[FACE_OVAL[j]];
+            if (j === 0) lensCtx.moveTo(q.x * w, q.y * h);
+            else lensCtx.lineTo(q.x * w, q.y * h);
+          }
+          lensCtx.closePath();
+          lensCtx.clip();
+          lensCtx.drawImage(occLayer, 0, 0);
+          lensCtx.restore();
+        }
+      }
+    } else {
+      for (const s of accessories.states) {
+        if (s.kind === 'collar' || s.kind === 'torso') continue;
+        drawPiece(c, s, 'all', bouncing);
+      }
     }
     // Paper grain and vignette go over the whole drawn picture, accessories included. Sparkles, the poof and the air
     // doodle come after it, so the user's own drawing and the effects stay clean and bright.

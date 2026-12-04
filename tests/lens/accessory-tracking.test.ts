@@ -250,3 +250,26 @@ describe('head orientation reaches the placement', () => {
     expect(t.states[0].place.yaw).toBeGreaterThan(0);
   });
 });
+
+describe('accessory tracker with the filtered face matrix', () => {
+  it('uses the filtered matrix for yaw, resets after a face loss, and falls back to landmarks without one', () => {
+    const t = new AccessoryTracker();
+    t.setItems([item('witch_hat')]);
+    const yawM = (yaw: number): number[] => {
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, -40, 1];
+    };
+    const rnd = noise(11);
+    const yaws: number[] = [];
+    for (let i = 0; i < 120; i++) {
+      t.update(face(500), 0, null, W, H, i * FRAME_MS, yawM(0.3 + rnd() * 0.05), false);
+      if (i > 30) yaws.push(t.faceMetrics.yaw);
+    }
+    expect(t.hasMatrix).toBe(true);
+    expect(t.headMatrix[12]).toBeCloseTo(0, 3);
+    expect(std(yaws)).toBeLessThan(0.05 / 2);
+    expect(t.faceMetrics.yaw).toBeCloseTo(0.3, 1);
+    t.update(face(500), 0, null, W, H, 200 * FRAME_MS, null, false);
+    expect(t.hasMatrix).toBe(false);
+  });
+});
