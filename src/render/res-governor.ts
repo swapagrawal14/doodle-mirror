@@ -3,7 +3,9 @@ import { CONFIG } from '../config';
 /**
  * Picks the resolution scale of the lens canvas from the frame time. It drops one rung after the smoothed frame rate
  * stays under LENS_RES_DROP_FPS for a dwell, and raises one rung after it stays over LENS_RES_RAISE_FPS for a longer
- * dwell. The scale never goes under LENS_MIN_RES_SCALE, so the picture stays sharp. Pure and DOM-free.
+ * dwell. The scale never goes under LENS_MIN_RES_SCALE, so the picture stays sharp. While the frame rate is
+ * short of target (any rung under full), the internal long side is also capped at LENS_RES_CAP_SIDE (720 px); the
+ * canvas still covers the whole screen through CSS. Pure and DOM-free.
  */
 export class ResGovernor {
   private readonly steps: number[];
@@ -28,6 +30,11 @@ export class ResGovernor {
   /** Current scale, 1 = full. */
   get scale(): number {
     return this.steps[this.rung];
+  }
+
+  /** Long side cap in pixels for the internal render: Infinity at full scale, LENS_RES_CAP_SIDE after the first drop. */
+  get maxSide(): number {
+    return this.rung > 0 ? CONFIG.LENS_RES_CAP_SIDE : Infinity;
   }
 
   /** Smoothed frame rate, 0 before the first frame. */

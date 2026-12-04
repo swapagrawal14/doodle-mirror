@@ -12,6 +12,7 @@ import {
   placeItem,
   shoulderWidth,
   LM,
+  needsBodyAnchors,
 } from '../../src/lens/accessories';
 import { parseLensManifest, type LensItem } from '../../src/lens/costumes';
 import { createTrackingResult, type Landmark } from '../../src/tracking/types';
@@ -271,7 +272,8 @@ describe('extra costume placement', () => {
     expect(kindOf('witch_hat')).toBe('hat');
     expect(kindOf('pumpkin_stem')).toBe('hat');
     expect(kindOf('devil_horns')).toBe('hat');
-    expect(kindOf('bone_collar')).toBe('collar');
+    expect(kindOf('skeleton_ribcage')).toBe('torso');
+    expect(kindOf('pumpkin_face')).toBe('hood');
     expect(kindOf('mummy_wrap')).toBe('hood');
     expect(kindOf('mummy_bandage')).toBe('forehead');
     expect(kindOf('clip_tail')).toBe('clipRight');
@@ -335,13 +337,22 @@ describe('extra costume placement', () => {
 
   it('tracks the new pieces through AccessoryTracker', () => {
     const t = new AccessoryTracker();
-    t.setItems(['witch_hat', 'clip_tail', 'bone_collar'].map(item));
-    expect(t.states.map((s) => s.kind)).toEqual(['hat', 'clipRight', 'collar']);
+    t.setItems(['witch_hat', 'clip_tail', 'skeleton_ribcage'].map(item));
+    expect(t.states.map((s) => s.kind)).toEqual(['hat', 'clipRight', 'torso']);
     t.update(face(), 0, null, W, H, 0);
     t.update(face(), 0, null, W, H, 400);
     for (const s of t.states) {
       expect(s.primed).toBe(true);
       expect(s.alpha).toBe(1);
     }
+  });
+});
+
+describe('needsBodyAnchors', () => {
+  it('only the collar and the ribcage need pose landmarks', () => {
+    const kinds = ['fangs', 'collar', 'hood', 'clip', 'clipRight', 'hat', 'forehead', 'torso'] as const;
+    expect(kinds.filter((k) => needsBodyAnchors(k))).toEqual(['collar', 'torso']);
+    expect(needsBodyAnchors(kindOf('skeleton_ribcage')!)).toBe(true);
+    expect(needsBodyAnchors(kindOf('pumpkin_face')!)).toBe(false);
   });
 });

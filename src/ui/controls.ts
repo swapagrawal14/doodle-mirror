@@ -10,7 +10,12 @@ export interface ControlHandlers {
 }
 
 export interface ControlBar {
+  /** The slim bottom dock: costume carousel, record button and the More button. */
   element: HTMLElement;
+  /** The More bottom sheet. Every other control is appended here. Closed by default. */
+  sheet: HTMLElement;
+  /** Closes the More sheet. */
+  closeSheet(): void;
   show(): void;
   /** Marks the active skin chip. */
   setSkin(id: CostumeId): void;
@@ -117,10 +122,48 @@ export function createControlBar(parent: HTMLElement, manifest: Manifest, h: Con
   link.hidden = true;
   let objectUrl: string | null = null;
 
-  bar.append(group, puppet, record, pip, link, status);
-  parent.appendChild(bar);
+  // Slim dock: costume carousel (left), record (centre), More (right). Everything else lives in the sheet.
+  const extra = document.createElement('div');
+  extra.className = 'bar-extra';
+  extra.append(status, link);
+  const row = document.createElement('div');
+  row.className = 'dock-row';
+  const more = button('chip more-button', 'More', 'More controls', () => setSheet(Boolean(sheet.hidden)));
+  more.title = 'More controls';
+  more.setAttribute('aria-haspopup', 'dialog');
+  more.setAttribute('aria-expanded', 'false');
+  const sheetId = 'more-sheet';
+  more.setAttribute('aria-controls', sheetId);
+  row.append(group, record, more);
+  bar.append(extra, row);
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'sheet-backdrop';
+  backdrop.hidden = true;
+  backdrop.addEventListener('click', () => setSheet(false));
+  const sheet = document.createElement('div');
+  sheet.id = sheetId;
+  sheet.className = 'more-sheet';
+  sheet.hidden = true;
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-modal', 'false');
+  sheet.setAttribute('aria-label', 'More controls');
+  sheet.append(puppet, pip);
+  function setSheet(open: boolean): void {
+    if (sheet.hidden === !open) return;
+    sheet.hidden = !open;
+    backdrop.hidden = !open;
+    more.setAttribute('aria-expanded', String(open));
+    if (open) sheet.querySelector<HTMLElement>('button:not([hidden]), a[href]')?.focus();
+    else more.focus();
+  }
+  parent.append(bar, backdrop, sheet);
 
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !sheet.hidden) {
+      setSheet(false);
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const target = e.target;
     if (target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
@@ -135,6 +178,8 @@ export function createControlBar(parent: HTMLElement, manifest: Manifest, h: Con
 
   return {
     element: bar,
+    sheet,
+    closeSheet: () => setSheet(false),
     show() {
       bar.hidden = false;
     },

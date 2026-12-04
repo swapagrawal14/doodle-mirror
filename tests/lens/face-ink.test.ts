@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FACE_INK_POINTS, FACE_STROKES, FaceInk, strokePoints } from '../../src/lens/face-ink';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { FACE_INK_POINTS, FACE_STROKES, FaceInk, strokePoints, strokeWidthMul } from '../../src/lens/face-ink';
 import type { Landmark } from '../../src/tracking/types';
 
 function face(dx = 0): Landmark[] {
@@ -104,5 +106,19 @@ describe('FaceInk', () => {
     // Many render frames on the same detection: the points must not drift.
     for (let t = 50; t < 400; t += 16) ink.update(face(0.05), 100, 100, t, 0, false);
     expect(Array.from(ink.points)).toEqual(settled);
+  });
+});
+
+describe('face ink eyes', () => {
+  it('draws eyes as thin outlines: open-ring stroke, no fill, narrower than the other strokes', () => {
+    const eyes = FACE_STROKES.filter((x) => x.kind === 'eye');
+    expect(eyes).toHaveLength(2);
+    for (const e of eyes) expect(e.indices.length).toBeGreaterThan(8);
+    expect(strokeWidthMul('eye')).toBeLessThan(strokeWidthMul('brow'));
+  });
+
+  it('the draw code never fills a path', () => {
+    const src = readFileSync(resolve(__dirname, '../../src/render/face-ink-draw.ts'), 'utf8');
+    expect(src).not.toMatch(/\.fill\(|fillStyle|fillRect|\bclip\(/);
   });
 });

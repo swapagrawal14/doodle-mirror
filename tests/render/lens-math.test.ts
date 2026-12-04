@@ -1,12 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../../src/config';
+import { FACE_OVAL, faceRegions } from '../../src/lens/face-regions';
+import { INNER_LIPS_HOLE, LEFT_EYE_HOLE, RIGHT_EYE_HOLE } from '../../src/lens/face-mesh';
+import type { Landmark } from '../../src/tracking/types';
 import {
+  REGION_FLOATS,
+  faceSmoothScale,
+  preserveWeight,
+  smoothingScale,
   bandSoftHalf,
   bandTone,
   boostSaturation,
   celColour,
   coverUv,
   defaultLensParams,
+  grainAlpha,
+  luma,
+  maskEdge,
+  toeGain,
   featherHalfWidth,
   grainValue,
   inkAmount,
@@ -109,8 +120,8 @@ describe('coverUv', () => {
 
 describe('defaultLensParams', () => {
   it('comes from CONFIG', () => {
-    expect(defaultLensParams().bands).toBe(3);
-    expect(defaultLensParams().inkPx).toBe(3.5);
+    expect(defaultLensParams().bands).toBe(4);
+    expect(defaultLensParams().inkPx).toBe(3);
   });
 });
 
@@ -121,6 +132,16 @@ describe('outputSize', () => {
     expect(b).toEqual(a);
     expect(a.w).toBe(1000);
     expect(a.pxScale).toBe(2);
+  });
+  it('caps the long side at maxSide even when the short side minimum would raise it', () => {
+    const o = outputSize(1280, 720, 1000, 562, 2, 0.875, 720);
+    expect(Math.max(o.w, o.h)).toBeLessThanOrEqual(720);
+    expect(o.w / o.h).toBeCloseTo(16 / 9, 1);
+    const p = outputSize(720, 1280, 400, 711, 2, 0.875, 720);
+    expect(Math.max(p.w, p.h)).toBeLessThanOrEqual(720);
+  });
+  it('leaves the size alone when maxSide is not reached', () => {
+    expect(outputSize(640, 480, 300, 225, 2, 1, 720)).toEqual(outputSize(640, 480, 300, 225, 2, 1, 2000));
   });
   it('caps the long side at 1280', () => {
     const o = outputSize(1280, 720, 1000, 562, 2, 1);
@@ -200,6 +221,55 @@ describe('cel look maths', () => {
     const b = celColour([0.21, 0.52, 0.93], preset);
     for (let i = 0; i < 3; i++) expect(Math.abs(a[i] - b[i])).toBeLessThan(0.05);
   });
+  it('near black stays under 20% luminance and keeps its hue on every look', () => {
+    for (const look of ['low', 'medium', 'strong'] as const) {
+      const preset = CONFIG.LENS_INTENSITY_PRESETS[look];
+      for (const px of [[12, 12, 16], [0, 0, 0], [20, 18, 24], [30, 24, 20]]) {
+        const rgb: [number, number, number] = [px[0] / 255, px[1] / 255, px[2] / 255];
+        const out = celColour(rgb, preset);
+        expect(luma(out[0], out[1], out[2])).toBeLessThan(0.2);
+      }
+      const out = celColour([12 / 255, 12 / 255, 16 / 255], preset);
+      expect(out[2]).toBeGreaterThanOrEqual(out[0]);
+      expect(out[0]).toBeCloseTo(out[1], 5);
+      // Not a blue streak: blue is at most the input ratio times the saturation boost.
+      expect(out[2] / Math.max(out[0], 1e-6)).toBeLessThan(1.6);
+    }
+  });
+  it('hue is preserved in mid tones (channel order and ratio)', () => {
+    const preset = CONFIG.LENS_INTENSITY_PRESETS.medium;
+    const out = celColour([0.5, 0.3, 0.2], preset);
+    expect(out[0]).toBeGreaterThan(out[1]);
+    expect(out[1]).toBeGreaterThan(out[2]);
+  });
+  it('toeGain darkens darks only, and never for skin', () => {
+    expect(toeGain(0)).toBeCloseTo(CONFIG.LENS_DARK_MUL, 8);
+    expect(toeGain(0.5)).toBe(1);
+    expect(toeGain(0, 1)).toBe(1);
+  });
+  it('maskEdge is monotonic, 0 and 1 at the ends, with no outline term', () => {
+    const half = featherHalfWidth(3, 720, 256);
+    expect(maskEdge(0, half)).toBe(0);
+    expect(maskEdge(1, half)).toBe(1);
+    let prev = 0;
+    for (let i = 0; i <= 200; i++) {
+      const v = maskEdge(i / 200, half);
+      expect(v).toBeGreaterThanOrEqual(prev);
+      expect(v).toBeLessThanOrEqual(1);
+      prev = v;
+    }
+    // The cut sits just inside the person: 0.5 confidence is still mostly transparent.
+    expect(maskEdge(0.5, half)).toBeLessThan(0.5);
+  });
+  it('feather is 2 to 4 px by default and in the debug slider', () => {
+    expect(CONFIG.LENS_FEATHER_PX).toBeGreaterThanOrEqual(2);
+    expect(CONFIG.LENS_FEATHER_PX).toBeLessThanOrEqual(4);
+    expect(defaultLensParams().featherPx).toBe(CONFIG.LENS_FEATHER_PX);
+  });
+  it('grainAlpha makes light flecks weaker than dark ones', () => {
+    expect(grainAlpha(0.8, 0.14)).toBeLessThan(grainAlpha(-0.8, 0.14));
+    expect(grainAlpha(0, 0.14)).toBe(0);
+  });
   it('wobbleFrame steps hz times a second and wobbleSeed cycles', () => {
     expect(wobbleFrame(0, 4)).toBe(0);
     expect(wobbleFrame(249, 4)).toBe(0);
@@ -243,5 +313,68 @@ describe('cel look maths', () => {
   });
   it('inkWidthCanvasPx scales css px by pxScale', () => {
     expect(inkWidthCanvasPx(3, 2)).toBe(6);
+  });
+});
+
+describe('eye and mouth preserve', () => {
+  const W = 640;
+  const H = 480;
+  // A synthetic face: eyes and mouth rings around known centres, jaw ring around the face centre.
+  function synthFace(): Landmark[] {
+    const lm: Landmark[] = [];
+    for (let i = 0; i < 478; i++) lm.push({ x: 0.5, y: 0.5, z: 0, visibility: 1 });
+    const ring = (idx: readonly number[], cx: number, cy: number, rx: number, ry: number): void => {
+      idx.forEach((i, k) => {
+        const a = (k / idx.length) * Math.PI * 2;
+        lm[i] = { x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry, z: 0, visibility: 1 };
+      });
+    };
+    ring(FACE_OVAL, 0.5, 0.5, 0.25, 0.35);
+    ring(RIGHT_EYE_HOLE, 0.4, 0.4, 0.04, 0.015);
+    ring(LEFT_EYE_HOLE, 0.6, 0.4, 0.04, 0.015);
+    ring(INNER_LIPS_HOLE, 0.5, 0.65, 0.05, 0.02);
+    // Axis points (eye and mouth corners, cheeks).
+    lm[33] = { x: 0.36, y: 0.4, z: 0, visibility: 1 };
+    lm[133] = { x: 0.44, y: 0.4, z: 0, visibility: 1 };
+    lm[362] = { x: 0.56, y: 0.4, z: 0, visibility: 1 };
+    lm[263] = { x: 0.64, y: 0.4, z: 0, visibility: 1 };
+    lm[78] = { x: 0.45, y: 0.65, z: 0, visibility: 1 };
+    lm[308] = { x: 0.55, y: 0.65, z: 0, visibility: 1 };
+    lm[234] = { x: 0.25, y: 0.5, z: 0, visibility: 1 };
+    lm[454] = { x: 0.75, y: 0.5, z: 0, visibility: 1 };
+    return lm;
+  }
+  const regions = new Float32Array(REGION_FLOATS);
+  faceRegions(synthFace(), W, H, regions);
+
+  it('is 1 at both eye centres and the inner mouth, with smoothing 0', () => {
+    for (const [x, y] of [[0.4, 0.4], [0.6, 0.4], [0.5, 0.65]]) {
+      expect(preserveWeight(regions, x * W, y * H)).toBe(1);
+      expect(smoothingScale(regions, x * W, y * H)).toBe(0);
+    }
+  });
+
+  it('is 0 on the cheek, forehead and outside the face', () => {
+    expect(preserveWeight(regions, 0.3 * W, 0.55 * H)).toBe(0);
+    expect(preserveWeight(regions, 0.5 * W, 0.2 * H)).toBe(0);
+    expect(preserveWeight(regions, 0.05 * W, 0.05 * H)).toBe(0);
+  });
+
+  it('reduces smoothing inside the face oval and keeps full smoothing outside', () => {
+    expect(faceSmoothScale(regions, 0.4 * W, 0.52 * H)).toBeCloseTo(CONFIG.LENS_FACE_SMOOTH, 5);
+    expect(smoothingScale(regions, 0.3 * W, 0.55 * H)).toBeLessThan(1);
+    expect(faceSmoothScale(regions, 0.05 * W, 0.05 * H)).toBe(1);
+    expect(smoothingScale(regions, 0.05 * W, 0.05 * H)).toBe(1);
+  });
+
+  it('fades in across the edge of an eye', () => {
+    const inner = preserveWeight(regions, 0.4 * W, 0.4 * H);
+    const edge = preserveWeight(regions, 0.4 * W + regions[4] * 1.0, 0.4 * H);
+    expect(edge).toBeGreaterThan(0);
+    expect(edge).toBeLessThan(inner);
+  });
+
+  it('refuses a short landmark list', () => {
+    expect(faceRegions([], W, H, new Float32Array(REGION_FLOATS))).toBe(false);
   });
 });

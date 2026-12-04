@@ -41,8 +41,32 @@ function broomClip(rand) {
   return s;
 }
 
+function pumpkinFace(rand) {
+  const CX = 200;
+  const OPEN = { cy: 222, rx: 76, ry: 92 };
+  let s = '';
+  // Ribbed lobes, outermost first, cut by a mask so the face oval stays transparent (real eyes and mouth show).
+  const lobes = [[-85, 55, 128, '#e87a14'], [85, 55, 128, '#e87a14'], [-48, 64, 142, '#f08a1c'], [48, 64, 142, '#f08a1c'], [0, 70, 152, '#ff9d2e']];
+  let body = '';
+  for (const [dx, rx, ry, fill] of lobes) body += shape(closed(rand, ellipsePts(CX + dx, 205, rx, ry, 16), 2), fill, 8);
+  for (const dx of [-66, -26, 26, 66]) body += stroke(line(rand, [[CX + dx, 78], [CX + dx * 1.15, 205], [CX + dx, 335]]), 4, '#b85a0a');
+  const hole = closed(rand, ellipsePts(CX, OPEN.cy, OPEN.rx, OPEN.ry, 18), 1.5);
+  s += `<mask id="pm" maskUnits="userSpaceOnUse" x="0" y="0" width="400" height="420"><rect width="400" height="420" fill="#fff"/><path d="${hole}" fill="#000"/></mask>`;
+  s += `<g mask="url(#pm)">${body}</g>`;
+  s += stroke(hole, 6);
+  // Carved brows on the forehead cap, cheek notches and a few teeth under the chin, in dark with a warm glow.
+  const carve = (pts, glow) => shape(closed(rand, pts, 1.5), '#2a1308', 6) + shape(closed(rand, glow, 1), '#ffd34d', 0);
+  s += carve([[CX - 62, 98], [CX - 14, 112], [CX - 56, 126]], [[CX - 52, 106], [CX - 30, 112], [CX - 50, 118]]);
+  s += carve([[CX + 62, 98], [CX + 14, 112], [CX + 56, 126]], [[CX + 52, 106], [CX + 30, 112], [CX + 50, 118]]);
+  s += carve([[CX - 118, 205], [CX - 96, 224], [CX - 118, 245]], [[CX - 114, 215], [CX - 104, 224], [CX - 114, 235]]);
+  s += carve([[CX + 118, 205], [CX + 96, 224], [CX + 118, 245]], [[CX + 114, 215], [CX + 104, 224], [CX + 114, 235]]);
+  s += shape(closed(rand, [[CX - 60, 326], [CX - 40, 346], [CX - 20, 326], [CX, 346], [CX + 20, 326], [CX + 40, 346], [CX + 60, 326], [CX + 40, 322], [CX - 40, 322]], 1), '#2a1308', 6);
+  return s;
+}
+
 function pumpkinStem(rand) {
   let s = '';
+  // The stem base is 150 px above the anchor (transparent padding below) so the stem rises out of the top of the pumpkin head frame.
   s += shape(closed(rand, [[120, 270], [118, 200], [128, 120], [160, 60], [215, 35], [240, 60], [200, 100], [190, 170], [195, 270]], 2), '#3f7a2e', 9);
   s += stroke(line(rand, [[150, 250], [148, 180], [158, 110]]), 5, '#2c5a1f');
   s += shape(closed(rand, [[190, 200], [240, 160], [290, 170], [275, 215], [225, 235]], 2), '#58a53f', 8);
@@ -51,25 +75,49 @@ function pumpkinStem(rand) {
   return s;
 }
 
-function boneCollar(rand) {
+/** Thick tapered bone along a polyline. */
+function band(rand, pts, t0, t1) {
+  const left = [];
+  const right = [];
+  pts.forEach(([x, y], i) => {
+    const a = pts[Math.min(i + 1, pts.length - 1)];
+    const b = pts[Math.max(i - 1, 0)];
+    const ang = Math.atan2(a[1] - b[1], a[0] - b[0]);
+    const t = t0 + ((t1 - t0) * i) / (pts.length - 1);
+    left.push([x - Math.sin(ang) * t, y + Math.cos(ang) * t]);
+    right.push([x + Math.sin(ang) * t, y - Math.cos(ang) * t]);
+  });
+  return shape(closed(rand, [...left, ...right.reverse()], 1), '#f4f1e6', 8);
+}
+
+/**
+ * Ribcage on a spine, 512 x 640. The anchor (256, 30) is the shoulder line centre; the bottom edge is the hip line, so
+ * the art is scaled to span shoulders to hips. Clavicles reach the shoulders, six rib pairs curve down from the
+ * sternum, the spine runs the full length and a pelvis closes the bottom.
+ */
+function skeletonRibcage(rand) {
+  const CX = 256;
   let s = '';
-  // Two long collar bones forming a V, knobbed ends, and a short rib row under the V.
-  const bone = (x1, y1, x2, y2, t) => {
-    const a = Math.atan2(y2 - y1, x2 - x1);
-    const nx = -Math.sin(a) * t;
-    const ny = Math.cos(a) * t;
-    let o = shape(closed(rand, [[x1 + nx, y1 + ny], [x2 + nx, y2 + ny], [x2 - nx, y2 - ny], [x1 - nx, y1 - ny]], 1.5), '#f4f1e6', 8);
-    for (const [px, py, k] of [[x1, y1, -1], [x2, y2, 1]]) {
-      const dx = Math.cos(a) * t * 0.6 * k;
-      const dy = Math.sin(a) * t * 0.6 * k;
-      o += shape(closed(rand, ellipsePts(px + dx + nx * 0.9, py + dy + ny * 0.9, t * 0.95, t * 0.95, 9), 1), '#f4f1e6', 8);
-      o += shape(closed(rand, ellipsePts(px + dx - nx * 0.9, py + dy - ny * 0.9, t * 0.95, t * 0.95, 9), 1), '#f4f1e6', 8);
+  // Spine: a column of vertebrae with a thin ink line behind them.
+  s += stroke(line(rand, [[CX, 60], [CX, 620]], { wob: 1 }), 7);
+  for (let y = 70; y < 560; y += 38) s += shape(closed(rand, ellipsePts(CX, y, 17, 14, 9), 1), '#f4f1e6', 6);
+  // Clavicles from the sternum to each shoulder.
+  for (const side of [-1, 1]) s += band(rand, [[CX + side * 14, 62], [CX + side * 100, 40], [CX + side * 190, 34], [CX + side * 236, 46]], 11, 8);
+  // Sternum with a notch.
+  s += shape(closed(rand, [[CX - 18, 70], [CX + 18, 70], [CX + 14, 270], [CX, 300], [CX - 14, 270]], 1.5), '#f4f1e6', 8);
+  // Six rib pairs: out from the sternum, bulging, then curving down and in.
+  for (let i = 0; i < 6; i++) {
+    const y = 96 + i * 50;
+    const reach = [118, 150, 170, 172, 156, 126][i];
+    for (const side of [-1, 1]) {
+      s += band(rand, [[CX + side * 20, y], [CX + side * reach * 0.55, y - 6], [CX + side * reach, y + 22], [CX + side * reach * 0.92, y + 62], [CX + side * reach * 0.6, y + 82]], 12, 8);
     }
-    return o;
-  };
-  s += bone(30, 40, 250, 200, 17);
-  s += bone(482, 40, 262, 200, 17);
-  s += shape(closed(rand, ellipsePts(256, 204, 24, 20, 10), 1.5), '#f4f1e6', 8);
+  }
+  // Pelvis: two wings and a gap.
+  for (const side of [-1, 1]) {
+    s += shape(closed(rand, [[CX + side * 14, 520], [CX + side * 70, 500], [CX + side * 150, 520], [CX + side * 168, 575], [CX + side * 120, 628], [CX + side * 56, 612], [CX + side * 20, 580]], 2), '#f4f1e6', 8);
+    s += shape(closed(rand, ellipsePts(CX + side * 78, 568, 20, 26, 10), 1), '#2a2230', 6);
+  }
   return s;
 }
 
@@ -139,8 +187,9 @@ function clipTail(rand) {
 const ITEMS = [
   ['witch_hat', witchHat, 21, [512, 470], { anchor: [256, 400], widthPerFace: 1.6, note: 'hat: base centre of the brim sits on the forehead top (landmark 10), rotates with the face roll' }],
   ['clip_broom', broomClip, 22, [360, 430], { anchor: [180, 215], widthPerFace: 0.55, note: 'broom clip on the hair above the screen-left temple, rotates with roll' }],
-  ['pumpkin_stem', pumpkinStem, 23, [320, 290], { anchor: [160, 262], widthPerFace: 0.4, note: 'hat: stem base sits on the forehead top, rotates with roll' }],
-  ['bone_collar', boneCollar, 24, [512, 270], { anchor: [256, 32], note: 'same placement as vampire_collar: anchor just under the chin, width from shoulders' }],
+  ['pumpkin_stem', pumpkinStem, 23, [320, 440], { anchor: [160, 412], widthPerFace: 0.4, note: 'hat: stem base sits 150 art px above the anchor so it rises from the top of pumpkin_face; anchor on the forehead top, rotates with roll' }],
+  ['pumpkin_face', pumpkinFace, 29, [400, 420], { faceOval: { cx: 200, cy: 222, w: 152, h: 184 }, note: 'same placement as ghost_hood: faceOval is the transparent opening for the face (eyes and mouth stay real), rotates with roll' }],
+  ['skeleton_ribcage', skeletonRibcage, 24, [512, 640], { anchor: [256, 30], note: 'torso: anchor on the shoulder line centre, width = 1.05 x shoulder width, height spans shoulders to hips (bottom edge = hip line); shoulders only: hips estimated from shoulder width' }],
   ['mummy_wrap', mummyWrap, 25, [512, 420], { faceOval: { cx: 256, cy: 200, w: 180, h: 230 }, note: 'same placement as ghost_hood: faceOval fitted to the face oval, rotates with roll' }],
   ['mummy_bandage', mummyBandage, 26, [420, 150], { anchor: [210, 75], widthPerFace: 1.0, note: 'bandage across the forehead, centred a little below the forehead top, rotates with roll' }],
   ['devil_horns', devilHorns, 27, [512, 300], { anchor: [256, 275], widthPerFace: 1.2, note: 'hat: horn base centre sits on the forehead top, rotates with roll' }],
@@ -150,14 +199,15 @@ const ITEMS = [
 /** costume id -> items and paint (paint ids come from src/lens/paint.ts). */
 const COSTUMES = {
   witch: { items: ['witch_hat', 'clip_broom'], paint: 'witch' },
-  pumpkin: { items: ['pumpkin_stem'], paint: 'pumpkin' },
-  skeleton: { items: ['bone_collar'], paint: 'skeleton' },
+  pumpkin: { items: ['pumpkin_face', 'pumpkin_stem'], paint: 'pumpkin' },
+  skeleton: { items: ['skeleton_ribcage'], paint: 'skeleton' },
   mummy: { items: ['mummy_wrap', 'mummy_bandage'] },
   devil: { items: ['devil_horns', 'clip_tail'], paint: 'devil' },
 };
 
 const manifestPath = join(LENS, 'lens.json');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+delete manifest.items.bone_collar; // replaced by skeleton_ribcage
 for (const [id, draw, seed, [w, h], fields] of ITEMS) {
   const png = toPng(svgDoc(draw(rng(seed)), w, h), w);
   writeFileSync(join(LENS, `${id}.png`), png);
@@ -170,5 +220,5 @@ for (const [id, c] of Object.entries(COSTUMES)) {
   manifest.skins[id] = c.items;
   if (c.paint) manifest.paints[id] = c.paint;
 }
-manifest.notes = `${manifest.notes.split(' Extra costumes')[0]} Extra costumes (lens only, generated by scripts/gen-costumes.mjs): witch = witch_hat + clip_broom; pumpkin = pumpkin_stem; skeleton = bone_collar; mummy = mummy_wrap + mummy_bandage; devil = devil_horns + clip_tail. "paints" maps a costume to the face paint it selects.`;
+manifest.notes = `${manifest.notes.split(' Extra costumes')[0]} Extra costumes (lens only, generated by scripts/gen-costumes.mjs): witch = witch_hat + clip_broom; pumpkin = pumpkin_face + pumpkin_stem; skeleton = skeleton_ribcage; mummy = mummy_wrap + mummy_bandage; devil = devil_horns + clip_tail. "paints" maps a costume to the face paint it selects.`;
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 1)}\n`);

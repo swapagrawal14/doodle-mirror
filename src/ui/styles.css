@@ -56,6 +56,16 @@ body {
   background: #0d0714;
 }
 
+/* Doodle Lens fills the whole screen, like object-fit: cover (src/ui/layout.ts coverRect mirrors it). */
+.stage.lens-stage {
+  position: absolute;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  object-fit: cover;
+}
+
 .start-screen h1 {
   margin: 0;
   color: var(--yellow);
@@ -123,6 +133,7 @@ body {
   bottom: 15rem;
 }
 
+/* Slim dock over the full-bleed picture: costume carousel, record in the centre, More on the right. */
 .control-bar {
   position: absolute;
   left: 0;
@@ -130,41 +141,148 @@ body {
   bottom: 0;
   z-index: 20;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  /* One bottom dock: opaque, never taller than 22% of the viewport, scrolls when it has more rows. */
-  max-height: 22vh;
-  max-height: 22dvh;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
-  background: #120a1c;
-  border-top: 2px solid var(--pink);
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.5rem max(0.6rem, env(safe-area-inset-right)) calc(0.5rem + env(safe-area-inset-bottom)) max(0.6rem, env(safe-area-inset-left));
+  background: linear-gradient(to top, rgba(18, 10, 28, 0.85), rgba(18, 10, 28, 0));
 }
 
 .control-bar[hidden] {
   display: none;
 }
 
+.dock-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.dock-row > .more-button {
+  justify-self: end;
+}
+
+.bar-extra {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+}
+
 .chip-group {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.4rem;
 }
 
-/* The outfit bar scrolls sideways when the extra costumes make it wider than the screen. */
+/* The costume carousel: swipe sideways, one tap picks a costume. */
 .chip-group.costumes {
-  max-width: 100%;
+  flex-wrap: nowrap;
+  min-width: 0;
   overflow-x: auto;
+  overflow-y: hidden;
   overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity;
-  scrollbar-width: thin;
-  padding-bottom: 2px;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 0.25rem;
+  scrollbar-width: none;
+  padding: 4px;
+  touch-action: pan-x;
+}
+
+.chip-group.costumes::-webkit-scrollbar {
+  display: none;
 }
 
 .chip-group.costumes > .chip {
+  flex: 0 0 auto;
+  scroll-snap-align: center;
+}
+
+.chip.record {
+  min-width: 84px;
+  min-height: 56px;
+  border-radius: 999px;
+  border: 4px solid #fff;
+  background: #ff3b3b;
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+}
+
+.chip.more-button {
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.chip.more-button[aria-expanded='true'] {
+  background: var(--yellow);
+}
+
+.sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 24;
+  background: rgba(13, 7, 20, 0.45);
+}
+
+.sheet-backdrop[hidden] {
+  display: none;
+}
+
+/* More sheet: closed by default, wraps its chips so none are cut off, scrolls when it is taller than 65% of the screen. */
+.more-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  max-height: 65vh;
+  max-height: 65dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem max(0.75rem, env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+  background: #120a1c;
+  border-top: 2px solid var(--pink);
+  border-radius: 18px 18px 0 0;
+}
+
+.more-sheet[hidden] {
+  display: none;
+}
+
+.more-sheet .chip,
+.more-sheet .chip-group {
+  max-width: 100%;
+}
+
+.toast {
+  position: absolute;
+  top: calc(0.6rem + env(safe-area-inset-top));
+  left: 50%;
+  z-index: 26;
+  max-width: min(92vw, 28rem);
+  margin: 0;
+  padding: 0.4rem 0.9rem;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--status-bg);
+  color: var(--status-fg);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+
+.toast[hidden] {
+  display: none;
+}
+
+.chip {
   flex: 0 0 auto;
   scroll-snap-align: start;
 }
@@ -199,8 +317,6 @@ body {
 }
 
 .bar-status {
-  order: -1;
-  flex-basis: 100%;
   margin: 0;
   padding: 0.25rem 0.75rem;
   border-radius: 12px;
@@ -403,7 +519,7 @@ body {
 /* Low power badge (top left, over the stage) */
 .low-power-badge {
   position: absolute;
-  top: 0.6rem;
+  top: calc(0.6rem + env(safe-area-inset-top));
   left: 0.6rem;
   margin: 0;
   padding: 0.15rem 0.6rem;

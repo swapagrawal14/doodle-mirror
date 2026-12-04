@@ -12,7 +12,7 @@ import { RigSolver } from './rig/solver';
 import { mouthShape, eyeStatesFromBlendshapes } from './rig/face';
 import { ema } from './util/math';
 import { createStage } from './render/stage';
-import { DOCK_DEFAULT_PX, fitAspectAboveDock, reservedDockHeight } from './ui/layout';
+import { DOCK_DEFAULT_PX, coverRect, reservedDockHeight } from './ui/layout';
 import { inkWidthCanvasPx, outputSize } from './render/lens-math';
 import { FaceInk } from './lens/face-ink';
 import { drawFaceInk } from './render/face-ink-draw';
@@ -23,7 +23,7 @@ import { nextFrame, yieldToRender } from './util/yield';
 import { ResGovernor } from './render/res-governor';
 import { LensRenderer } from './render/lens';
 import { Costumes } from './render/costumes';
-import { AccessoryTracker } from './lens/accessories';
+import { AccessoryTracker, needsBodyAnchors } from './lens/accessories';
 import { EXTRA_COSTUMES, costumePaint, extraItemIds, isExtraCostume, itemsForSkin, puppetSkinFor, type CostumeId } from './lens/costumes';
 import { createCostumeToggle } from './ui/costume-controls';
 import { Segmenter } from './tracking/segmenter';
@@ -68,6 +68,9 @@ import { Recorder, pickRecordSource, type AppMode } from './record/recorder';
 import { computeLayout } from './render/layout';
 import { createStartScreen } from './ui/start-screen';
 import { LowPower } from './tracking/low-power';
+import { LowPowerWatch } from './tracking/low-power-watch';
+import { FpsMeter } from './tracking/fps-meter';
+import { createToast } from './ui/toast';
 import { cardOpacity, motionPolicy } from './util/motion';
 import { cameraMessage, canRetry } from './camera/errors';
 import { canSwitchCamera, shouldMirror, toggleFacing, type Facing } from './camera/facing';
@@ -125,7 +128,7 @@ async function boot(): Promise<void> {
     }
   }
   const lensOut = document.createElement('canvas');
-  lensOut.className = 'stage';
+  lensOut.className = 'stage lens-stage';
   lensOut.setAttribute('role', 'img');
   lensOut.setAttribute('aria-label', 'Your doodle twin');
   lensOut.style.display = 'none';
@@ -154,10 +157,9 @@ async function boot(): Promise<void> {
   };
   const fitLens = (): void => {
     app.style.setProperty('--dock-h', `${dockPx()}px`);
-    const aspect = video.videoWidth > 0 && video.videoHeight > 0 ? video.videoWidth / video.videoHeight : lensOut.width / lensOut.height;
-    const { w, h } = fitAspectAboveDock(aspect, window.innerWidth, window.innerHeight, dockPx());
-    lensOut.style.width = `${w}px`;
-    lensOut.style.height = `${h}px`;
+    // Full bleed: the canvas fills the viewport (CSS object-fit: cover crops the overflow), the dock floats over it.
+    lensOut.style.width = '100%';
+    lensOut.style.height = '100%';
   };
   /** Keeps the lens canvas at css size * min(dpr, 2) * resolution scale. Numeric keys only, so a steady frame allocates nothing. */
   const resGovernor = new ResGovernor();
@@ -165,19 +167,23 @@ async function boot(): Promise<void> {
   let sizeKeyH = 0;
   let sizeKeyDpr = 0;
   let sizeKeyScale = 0;
+  let sizeKeyMax = 0;
   const applyLensSize = (l: LensRenderer): void => {
     const vw = video.videoWidth;
     const vh = video.videoHeight;
     if (!(vw > 0) || !(vh > 0)) return;
-    const css = fitAspectAboveDock(vw / vh, window.innerWidth, window.innerHeight, dockPx());
+    const cover = coverRect(vw, vh, window.innerWidth, window.innerHeight);
+    const css = { w: Math.round(cover.w), h: Math.round(cover.h) };
     const dpr = window.devicePixelRatio || 1;
     const scale = resGovernor.scale;
-    if (css.w === sizeKeyW && css.h === sizeKeyH && dpr === sizeKeyDpr && scale === sizeKeyScale) return;
+    const maxSide = resGovernor.maxSide;
+    if (css.w === sizeKeyW && css.h === sizeKeyH && dpr === sizeKeyDpr && scale === sizeKeyScale && maxSide === sizeKeyMax) return;
     sizeKeyW = css.w;
     sizeKeyH = css.h;
     sizeKeyDpr = dpr;
     sizeKeyScale = scale;
-    const size = outputSize(vw, vh, css.w, css.h, dpr, scale);
+    sizeKeyMax = maxSide;
+    const size = outputSize(vw, vh, css.w, css.h, dpr, scale, maxSide);
     l.pxScale = size.pxScale;
     l.setOutputSize(size.w, size.h);
   };
@@ -275,7 +281,7 @@ async function boot(): Promise<void> {
     };
   }
   controls.setPuppet(mode === 'puppet', lens !== null);
-  // Look strength (low, medium, strong): ?look= wins, then the stored choice, default strong.
+  // Look strength (low, medium, strong): ?look= wins, then the stored choice, default medium.
   const lookStorage = ((): Storage | null => {
     try {
       return window.localStorage;
@@ -291,7 +297,7 @@ async function boot(): Promise<void> {
     const initialLook = resolveIntensity(window.location.search, lookStorage);
     applyLook(initialLook);
     createLookControl(
-      controls.element,
+      controls.sheet,
       (id) => {
         applyLook(id);
         persistIntensity(id, lookStorage);
@@ -314,7 +320,7 @@ async function boot(): Promise<void> {
   let airOn = lens !== null && resolveFlag('air', window.location.search, airStorage, false);
   if (lens) {
     createAirControls(
-      controls.element,
+      controls.sheet,
       {
         onToggle: (on) => {
           airOn = on;
@@ -356,7 +362,7 @@ async function boot(): Promise<void> {
   };
   const paintCtl = lens
     ? createPaintControls(
-      controls.element,
+      controls.sheet,
       {
         onToggle: (on) => {
           paintOn = on;
@@ -383,7 +389,7 @@ async function boot(): Promise<void> {
       if (extrasOn) cs.loadItems(extraItemIds(cs.manifest)).catch((err: unknown) => console.warn('Extra costumes failed to load', err));
     };
     createCostumeToggle(
-      controls.element,
+      controls.sheet,
       (on) => {
         extrasOn = on;
         persistFlag('costumes', on, airStorage);
@@ -413,7 +419,7 @@ async function boot(): Promise<void> {
   };
   if (lens) {
     createFxToggle(
-      controls.element,
+      controls.sheet,
       (on) => {
         fxOn = on;
         persistFlag('fx', on, airStorage);
@@ -441,7 +447,7 @@ async function boot(): Promise<void> {
     detach: () => voiceEngine.detachRecording(),
   };
   createVoiceControls(
-    controls.element,
+    controls.sheet,
     {
       onPanel: (on) => {
         voiceEngine.panelOn = on;
@@ -490,7 +496,7 @@ async function boot(): Promise<void> {
     manifest.skins[activeSkin as SkinId]?.label ?? EXTRA_COSTUMES.find((c) => c.id === activeSkin)?.label ?? 'Doodle';
   const booth = lens
     ? createBoothControls(
-        controls.element,
+        controls.sheet,
         app,
         {
           onToggle: (on) => {
@@ -821,6 +827,10 @@ async function boot(): Promise<void> {
         activeTracker ? activeTracker.mirror : true,
       );
     }
+    {
+      const r = tracking ? latest : null;
+      l.setFace(r && r.hasFace ? r.face.landmarks : null);
+    }
     const fxReady = fxOn ? fxSprites : null;
     const fxLive = fxReady !== null;
     const fx = policy.particles ? fxReady : null; // reduced motion: no particles, the wave trigger still runs
@@ -835,7 +845,7 @@ async function boot(): Promise<void> {
     lensCtx.drawImage(l.canvas, 0, 0);
     // The collar sits over the body but under the face: draw it, then put the face oval of the person back on top.
     let collar = false;
-    for (const s of accessories.states) if (s.kind === 'collar' && s.alpha > 0.01 && s.primed) collar = true;
+    for (const s of accessories.states) if ((s.kind === 'collar' || s.kind === 'torso') && s.alpha > 0.01 && s.primed) collar = true;
     if (collar && accessories.hasFace) {
       if (personLayer.width !== w || personLayer.height !== h) {
         personLayer.width = w;
@@ -843,7 +853,7 @@ async function boot(): Promise<void> {
       }
       personCtx.clearRect(0, 0, w, h);
       personCtx.drawImage(l.canvas, 0, 0);
-      for (const s of accessories.states) if (s.kind === 'collar') c.draw(lensCtx, s);
+      for (const s of accessories.states) if ((s.kind === 'collar' || s.kind === 'torso')) c.draw(lensCtx, s);
       const m = accessories.faceMetrics;
       lensCtx.save();
       lensCtx.beginPath();
@@ -890,7 +900,7 @@ async function boot(): Promise<void> {
     const bouncing = fxLive && policy.shake && bounce.active;
     if (bouncing) bounceShift(bounce.offset, accessories.faceMetrics.faceWidth, accessories.faceMetrics.roll, shift);
     for (const s of accessories.states) {
-      if (s.kind === 'collar') continue;
+      if ((s.kind === 'collar' || s.kind === 'torso')) continue;
       if (bouncing && bounces(s.kind)) {
         // Offset for this draw only: the smoothed placement is left alone.
         s.place.x += shift.x;
@@ -930,6 +940,15 @@ async function boot(): Promise<void> {
       if (lowPowerOn) {
         lowPowerControls?.setActive(lowPower.update(renderMs));
         if (segmenter) segmenter.forceHalf = lowPower.active;
+      } else if (lowPowerAuto) {
+        // Never on by itself at start: only after the frame rate stayed under 15 for 5 s in a row.
+        lowPowerMeter.tick(now);
+        if (lowPowerWatch.update(now, lowPowerMeter.fps)) {
+          lowPowerOn = true;
+          lowPowerControls?.setOn(true); // not stored: the next visit starts with low power off again
+          lowPower.resetTiming();
+          toast.show('Low power on: the frame rate stayed low. Turn it off in More.');
+        }
       }
       if (boothOn) stepBooth(now);
       showCanvas(true);
@@ -1026,7 +1045,7 @@ async function boot(): Promise<void> {
         requestAnimationFrame(runwayTick);
       });
   };
-  const runwayToggle = lens ? createRunwayToggle(controls.element, (on) => (on ? startRunway() : stopRunway(true))) : null;
+  const runwayToggle = lens ? createRunwayToggle(controls.sheet, (on) => (on ? startRunway() : stopRunway(true))) : null;
 
   // Low power: off unless ?lowpower=1 or the stored toggle says so. It extends the segmentation governor (see the spec).
   let lowPowerOn = lens !== null && resolveFlag('lowpower', window.location.search, airStorage, false);
@@ -1036,14 +1055,22 @@ async function boot(): Promise<void> {
     CONFIG.LOWPOWER_EMA,
     CONFIG.LOWPOWER_DWELL_FRAMES,
   );
+  const lowPowerWatch = new LowPowerWatch(CONFIG.LOWPOWER_AUTO_FPS, CONFIG.LOWPOWER_AUTO_HOLD_MS, CONFIG.LOWPOWER_AUTO_WARMUP_MS);
+  const lowPowerMeter = new FpsMeter(CONFIG.LOWPOWER_EMA);
+  let lowPowerAuto = lens !== null;
+  const toast = createToast(app);
   const lowPowerControls = lens
     ? createLowPowerControls(
-      controls.element,
+      controls.sheet,
       app,
       (on) => {
         lowPowerOn = on;
         persistFlag('lowpower', on, airStorage);
+        lowPowerWatch.reset();
+        lowPowerMeter.reset();
         if (!on) {
+          lowPowerAuto = false; // the user turned it off: do not switch it on again by itself
+
           lowPower.resetTiming();
           if (segmenter) segmenter.forceHalf = false;
         }
@@ -1063,7 +1090,7 @@ async function boot(): Promise<void> {
     if (activeTracker) activeTracker.mirror = m;
     lastVideoTime = -1;
   };
-  const cameraSwitch = createCameraSwitch(controls.element, () => void switchCamera());
+  const cameraSwitch = createCameraSwitch(controls.sheet, () => void switchCamera());
   async function switchCamera(): Promise<void> {
     if (switching || videoUrl) return;
     switching = true;
@@ -1088,6 +1115,8 @@ async function boot(): Promise<void> {
     cameraSwitch.setFacing(facing);
     lens?.setMask(null, 0, 0); // the old mask belongs to the other camera
     lowPower.resetTiming();
+    lowPowerWatch.reset();
+    lowPowerMeter.reset();
     applyMirror();
     switching = false;
     cameraSwitch.setBusy(false);
@@ -1107,6 +1136,8 @@ async function boot(): Promise<void> {
     renderMs = 0;
     lastFxMs = 0;
     lowPower.resetTiming();
+    lowPowerWatch.reset();
+    lowPowerMeter.reset();
     if (videoUrl && tracking) void video.play().catch(() => undefined);
     schedule();
   });
@@ -1161,7 +1192,7 @@ async function boot(): Promise<void> {
       const detectGate = new DetectGate(CONFIG.TRACK_BUDGET_MS);
       const currentNeeds = (): TrackerNeeds => {
         let shoulderItems = false;
-        for (const s of accessories.states) if (s.kind === 'collar') shoulderItems = true;
+        for (const s of accessories.states) if (needsBodyAnchors(s.kind)) shoulderItems = true;
         return trackerNeeds({ mode: lens && lensActive() ? 'lens' : 'puppet', shoulderItems, airOn, waveOn: fxOn }, needs);
       };
       /** Lens detection: face first, then segmentation, hands and pose each in a later macrotask so a pending render can run. */

@@ -166,7 +166,9 @@ export const CONFIG = {
   /** The resolution scale never goes below this (a sharp look). */
   LENS_MIN_RES_SCALE: 0.75,
   /** The ResGovernor drops one rung when the smoothed frame rate stays under this. */
-  LENS_RES_DROP_FPS: 26,
+  LENS_RES_DROP_FPS: 28,
+  /** While the ResGovernor is under full scale (fps short of the 30 target) the internal long side is capped at this many pixels. */
+  LENS_RES_CAP_SIDE: 720,
   /** The ResGovernor raises one rung when the smoothed frame rate stays above this. */
   LENS_RES_RAISE_FPS: 50,
   /** Frames under LENS_RES_DROP_FPS before a drop. */
@@ -183,22 +185,28 @@ export const CONFIG = {
   /** Luma range stretched to 0..1 before the band split, so faces fill all the bands. */
   LENS_LUMA_LO: 0.1,
   LENS_LUMA_HI: 0.88,
-  /** Pixels darker than this luma get the dark multiplier, so black hair and shadows stay near black. */
-  LENS_DARK_LUMA: 0.12,
-  LENS_DARK_MUL: 0.4,
+  /**
+   * Pixels darker than this luma (stretched and saturated, so about hair and deep shadow) get the dark multiplier on their
+   * flat tone. It was 0.12 and 0.4, so hair at luma 0.12 to 0.19 got the full band tone 0.62 of its pure hue and turned light
+   * grey-blue. A crisp step keeps the bands flat while darks stay dark.
+   */
+  LENS_DARK_LUMA: 0.19,
+  LENS_DARK_MUL: 0.3,
   /** Band edge transition width in output pixels (crisp, not a gradient). */
   LENS_BAND_EDGE_PX: 1.5,
   /** Smallest band edge half width in luma units, so sensor noise cannot flip flat areas between tones. */
   LENS_BAND_MIN_SOFT: 0.01,
+  /** The look used when there is no ?look= and nothing stored. */
+  LENS_DEFAULT_LOOK: 'medium' as 'low' | 'medium' | 'strong',
   /** Three looks. Even `low` keeps flat bands and an ink line of at least 2 css px. */
   LENS_INTENSITY_PRESETS: {
-    low: { bands: 4, saturation: 1.25, inkPx: 2, inkStrength: 0.85, wobbleAmpPx: 0.8, grain: 0.1, vignette: 0.25, skinWarm: 0.05 },
-    medium: { bands: 4, saturation: 1.4, inkPx: 3, inkStrength: 0.95, wobbleAmpPx: 1.1, grain: 0.14, vignette: 0.35, skinWarm: 0.07 },
-    strong: { bands: 3, saturation: 1.55, inkPx: 3.5, inkStrength: 1, wobbleAmpPx: 1.5, grain: 0.18, vignette: 0.45, skinWarm: 0.09 },
+    low: { bands: 4, saturation: 1.25, inkPx: 2, inkStrength: 0.85, wobbleAmpPx: 0.8, grain: 0.1, vignette: 0.25, skinWarm: 0.05, smoothRadius: 0.75 },
+    medium: { bands: 4, saturation: 1.4, inkPx: 3, inkStrength: 0.95, wobbleAmpPx: 1.1, grain: 0.14, vignette: 0.35, skinWarm: 0.07, smoothRadius: 1 },
+    strong: { bands: 3, saturation: 1.55, inkPx: 3.5, inkStrength: 1, wobbleAmpPx: 1.5, grain: 0.18, vignette: 0.45, skinWarm: 0.09, smoothRadius: 1.5 },
   } as Readonly<
     Record<
       'low' | 'medium' | 'strong',
-      { bands: 3 | 4; saturation: number; inkPx: number; inkStrength: number; wobbleAmpPx: number; grain: number; vignette: number; skinWarm: number }
+      { bands: 3 | 4; saturation: number; inkPx: number; inkStrength: number; wobbleAmpPx: number; grain: number; vignette: number; skinWarm: number; smoothRadius: number }
     >
   >,
   /** Legacy XDoG gain and sharpness, kept for the inkAmount helper. */
@@ -222,9 +230,18 @@ export const CONFIG = {
   /** Face landmark ink strokes (lens/face-ink.ts). Widths are multiples of the lens ink width. */
   FACE_INK_JAW_WIDTH: 1,
   FACE_INK_BROW_WIDTH: 1.15,
-  FACE_INK_EYE_WIDTH: 1.15,
+  FACE_INK_EYE_WIDTH: 0.6,
   FACE_INK_NOSE_WIDTH: 0.8,
   FACE_INK_LIP_WIDTH: 0.9,
+  /** Eyes and mouth keep the real camera pixels: ellipse fitted to the landmark ring, grown by this factor. */
+  LENS_PRESERVE_EYE_GROW: 1.2,
+  LENS_PRESERVE_MOUTH_GROW: 1.1,
+  /** Soft edge of the preserve ellipses, as a fraction of their radius. */
+  LENS_PRESERVE_FEATHER: 0.25,
+  /** Cel look strength inside the face oval (1 = full cel flattening, 0 = real camera pixels). Skin keeps texture. */
+  LENS_FACE_SMOOTH: 0.45,
+  /** Soft edge of the face oval, as a fraction of its radius. */
+  LENS_FACE_FEATHER: 0.2,
   /** Stroke point wobble in css px (before pxScale). */
   FACE_INK_WOBBLE_PX: 0.9,
   /** Alpha of the face strokes. */
@@ -240,11 +257,15 @@ export const CONFIG = {
   /** Paper tints: warm brown vignette, cream and brown grain flecks. */
   LENS_VIGNETTE_COLOR: [0.2, 0.1, 0.05] as readonly number[],
   LENS_GRAIN_LIGHT: [1, 0.96, 0.85] as readonly number[],
+  /** Light grain flecks are this fraction as strong as dark ones, so the paper never lifts black hair to grey. */
+  LENS_GRAIN_LIGHT_SCALE: 0.3,
   LENS_GRAIN_DARK: [0.25, 0.14, 0.08] as readonly number[],
   /** Grain fibre noise size in css px. */
   LENS_GRAIN_FIBRE_PX: 6,
-  /** Person mask edge feather in output pixels. */
-  LENS_FEATHER_PX: 2,
+  /** Person mask edge feather in output pixels (2 to 4). */
+  LENS_FEATHER_PX: 3,
+  /** The mask edge is centred this far above 0.5 confidence, so the cut sits just inside the person and never keeps room pixels (white halo). */
+  LENS_MASK_ERODE: 0.06,
   /** Segmentation runs every frame until the frame rate drops under this, then every 2nd frame. */
   LENS_MIN_FPS: 24,
   /**
@@ -304,6 +325,15 @@ export const CONFIG = {
   ACCESSORY_D_CUTOFF: 1.0,
   /** Accessories fade in and out over this time, ms (face found or lost, fangs gate). */
   ACCESSORY_FADE_MS: 150,
+  /** Costume switch: fade and scale pop duration, ms, and the starting scale of the pop. */
+  SWITCH_FADE_MS: 350,
+  SWITCH_POP_FROM: 0.85,
+  /** Ribcage: drawn width as a multiple of the shoulder width, hips estimated this many shoulder widths below the shoulders when not tracked. */
+  TORSO_WIDTH_PER_SHOULDER: 1.05,
+  TORSO_LENGTH_PER_SHOULDER: 1.5,
+  /** Ribcage without shoulders: shoulder width as a multiple of the face width, and the shoulder line this many face widths below the chin. */
+  TORSO_SHOULDER_PER_FACE: 1.4,
+  TORSO_DROP_FACES: 0.6,
   /** Face lost: keep drawing the last placement for this long, then fade out over ACCESSORY_LOST_FADE_MS. */
   ACCESSORY_LOST_HOLD_MS: 150,
   ACCESSORY_LOST_FADE_MS: 250,
@@ -321,7 +351,7 @@ export const CONFIG = {
   PERSPECTIVE_SLICES: 10,
   PERSPECTIVE_MIN_RAD: (1.5 * Math.PI) / 180,
   /** How much of the head yaw and pitch each sticker kind follows (the collar rides lower on the neck). */
-  YAW_WEIGHT: { hat: 1, hood: 1, clip: 1, clipRight: 1, forehead: 1, collar: 0.6, fangs: 0.8 } as Readonly<Record<string, number>>,
+  YAW_WEIGHT: { hat: 1, hood: 1, clip: 1, clipRight: 1, forehead: 1, collar: 0.6, fangs: 0.8, torso: 0 } as Readonly<Record<string, number>>,
   /** Hats shift sideways with yaw by this many face widths per radian of yaw. */
   HAT_YAW_SHIFT_FACES: 0.12,
   /** Fang anchor: weights of the inner (82, 13, 312) and outer (37, 0, 267) upper lip landmarks. */
@@ -490,6 +520,11 @@ export const CONFIG = {
   LOWPOWER_EMA: 0.1,
   /** Minimum frames between low power changes. */
   LOWPOWER_DWELL_FRAMES: 90,
+  /** Automatic switch on: fps under this for LOWPOWER_AUTO_HOLD_MS in a row (never at startup). */
+  LOWPOWER_AUTO_FPS: 15,
+  LOWPOWER_AUTO_HOLD_MS: 5000,
+  /** The automatic watch ignores the first this many ms of rendering (model load, camera warm-up). */
+  LOWPOWER_AUTO_WARMUP_MS: 4000,
   /** Service worker cache name prefix. The build appends a content version, so old caches are deleted on activate. */
   SW_CACHE_PREFIX: 'doodle-mirror-',
   /** Fade duration of the skin swap poof when prefers-reduced-motion is set, ms (the normal fog burst is POOF_MS). */

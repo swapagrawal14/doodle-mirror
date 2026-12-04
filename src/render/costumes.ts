@@ -79,12 +79,14 @@ export class Costumes {
     const sprite = this.sprites.get(s.item.id);
     if (!sprite || s.alpha <= 0.01 || !s.primed) return;
     const p = s.place;
-    const k = p.width / s.item.width; // sprite px to lens px
-    const cos = Math.cos(p.rotation) * k;
-    const sin = Math.sin(p.rotation) * k;
-    ctx.globalAlpha = s.alpha;
+    const k = (p.width * s.pop) / s.item.width; // sprite px to lens px
+    // Torso: the art is stretched so its anchor-to-bottom span equals the shoulder to hip distance.
+    const ky = p.height > 0 ? (p.height * s.pop) / (s.item.height - s.item.anchor[1]) : k;
+    const cos = Math.cos(p.rotation);
+    const sin = Math.sin(p.rotation);
+    ctx.globalAlpha = s.alpha * s.fade;
     if (Math.abs(p.yaw) <= CONFIG.PERSPECTIVE_MIN_RAD && Math.abs(p.pitch) <= CONFIG.PERSPECTIVE_MIN_RAD) {
-      ctx.setTransform(cos, sin, -sin, cos, p.x, p.y);
+      ctx.setTransform(cos * k, sin * k, -sin * ky, cos * ky, p.x, p.y);
       ctx.drawImage(sprite.canvas, -s.item.anchor[0] - sprite.pad, -s.item.anchor[1] - sprite.pad);
     } else {
       this.drawTilted(ctx, s, sprite, k);
