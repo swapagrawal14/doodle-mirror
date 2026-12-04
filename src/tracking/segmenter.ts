@@ -1,0 +1,90 @@
+import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
+import { CONFIG } from '../config';
+import { SegmentGovernor } from './segment-governor';
+
+// Model and WASM files are self-hosted (npm run fetch-models): no third-party requests.
+const BASE = import.meta.env.BASE_URL;
+const WASM_PATH = `${BASE}wasm`;
+const MODEL_PATH = `${BASE}models/selfie_multiclass_256x256.tflite`;
+
+type Delegate = 'GPU' | 'CPU';
+
+async function createSegmenter(delegate: Delegate): Promise<ImageSegmenter> {
+  const fileset = await FilesetResolver.forVisionTasks(WASM_PATH);
+  return ImageSegmenter.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: MODEL_PATH, delegate },
+    runningMode: 'VIDEO',
+    outputConfidenceMasks: true,
+    outputCategoryMask: false,
+  });
+}
+
+/**
+ * Person segmentation. The mask is `1 - background confidence` (class 0 of the multiclass model) stored as
+ * 8 bit values so it uploads as an R8 texture. It follows the camera frame unmirrored. Runs every frame
+ * until the loop drops under CONFIG.LENS_MIN_FPS, then every 2nd frame and the last mask is reused.
+ */
+export class Segmenter {
+  /** Person confidence 0..255, `width` x `height`, reused between frames. */
+  mask = new Uint8Array(0);
+  width = 0;
+  height = 0;
+  /** Bumped whenever `mask` changes, so the renderer uploads only new masks. */
+  version = 0;
+  private readonly governor = new SegmentGovernor(
+    CONFIG.LENS_MIN_FPS,
+    CONFIG.LENS_RECOVER_FPS,
+    CONFIG.LENS_FPS_EMA,
+    CONFIG.LENS_GOVERNOR_DWELL_FRAMES,
+  );
+  private lastTs = -1;
+
+  private constructor(
+    private readonly seg: ImageSegmenter,
+    readonly delegate: Delegate,
+  ) {}
+
+  /** GPU delegate first, CPU fallback. */
+  static async create(): Promise<Segmenter> {
+    try {
+      return new Segmenter(await createSegmenter('GPU'), 'GPU');
+    } catch (gpuError) {
+      console.warn('GPU delegate failed for the segmenter, falling back to CPU', gpuError);
+      return new Segmenter(await createSegmenter('CPU'), 'CPU');
+    }
+  }
+
+  /** 1 = every frame, 2 = every 2nd frame. */
+  get interval(): 1 | 2 {
+    return this.governor.interval;
+  }
+
+  get fps(): number {
+    return this.governor.fps;
+  }
+
+  /** Call once per frame. Returns true when the mask was refreshed. `frameMs` is the time since the last call. */
+  update(video: HTMLVideoElement, tsMs: number, frameMs: number): boolean {
+    if (!this.governor.next(frameMs)) return false;
+    const ts = tsMs > this.lastTs ? tsMs : this.lastTs + 1;
+    this.lastTs = ts;
+    let updated = false;
+    // The mask objects are only valid inside the callback.
+    this.seg.segmentForVideo(video, ts, (result) => {
+      const bg = result.confidenceMasks?.[0];
+      if (!bg) return;
+      const src = bg.getAsFloat32Array();
+      if (this.mask.length !== src.length) this.mask = new Uint8Array(src.length);
+      this.width = bg.width;
+      this.height = bg.height;
+      for (let i = 0; i < src.length; i++) this.mask[i] = Math.round((1 - src[i]) * 255);
+      updated = true;
+    });
+    if (updated) this.version++;
+    return updated;
+  }
+
+  close(): void {
+    this.seg.close();
+  }
+}

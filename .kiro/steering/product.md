@@ -4,7 +4,7 @@ inclusion: always
 
 # Product: Doodle Mirror
 
-Doodle Mirror is a browser toy for Kiroween 2026 (Costume Contest category). Stand in front of your webcam and a hand-drawn doodle character, Swapnil's own cartoon self, mirrors you: your pose, your blinks and your mouth as you talk. Pick a Halloween costume (default, vampire, ghost) and the whole character changes outfit. Record a 9:16 clip with your voice and post it.
+Doodle Mirror is a browser toy for Kiroween 2026 (Costume Contest category). **Doodle Lens is the default mode:** your live camera becomes a hand-drawn doodle (shader), cut out over a haunted background and dressed in costume pieces placed from your face landmarks, so every gesture and expression is 1:1. A **Puppet** toggle switches to the second mode, where a hand-drawn doodle character, Swapnil's own cartoon self, mirrors you: your pose, your blinks and your mouth as you talk. Pick a Halloween costume (default, vampire, ghost) and the whole character changes outfit. Record a 9:16 clip with your voice and post it.
 
 ## Who it is for
 - Kiroween judges and visitors who want a delightful 30-second "wow" in the browser.
@@ -17,7 +17,13 @@ Doodle Mirror is a browser toy for Kiroween 2026 (Costume Contest category). Sta
 4. **It is private.** Video and audio never leave the device. No uploads, no analytics, no accounts.
 5. **It is spooky but cute.** Fog, bats, candle flicker, a moon. Hot pink + sunny yellow brand palette stays visible through the Halloween palette.
 
-## Core features (v1)
+## Doodle Lens (default mode)
+- Camera frame to doodle with a WebGL2 shader, person segmentation over `assets/bg/haunted.png`, 720p max.
+- Costume accessories per skin from `assets/lens/lens.json`: default = tulip clip, vampire = collar + fangs (only when jawOpen > 0.15) + bat clip, ghost = hood + ghost clip.
+- Outfit buttons and the fog poof change the accessory set. The Puppet button switches to the rig mode below.
+- The recorder captures the lens composite in lens mode.
+
+## Core features (v1, puppet mode)
 - Live webcam mirror with face, hand and pose tracking (MediaPipe Tasks Vision, on device).
 - Pose classifier choosing among 8 drawn poses: idle, wave, point, thumbs_up, hands_up, open_arms, facepalm, dab.
 - Face patches on top: eyes open/half/closed, mouths A/E/O/M/smile/laugh.

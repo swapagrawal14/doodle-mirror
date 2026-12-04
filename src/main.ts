@@ -11,7 +11,13 @@ import { RigRenderer } from './render/rig';
 import { RigSolver } from './rig/solver';
 import { mouthShape, eyeStatesFromBlendshapes } from './rig/face';
 import { ema } from './util/math';
-import { createStage } from './render/stage';
+import { createStage, fitAspect } from './render/stage';
+import { LensRenderer } from './render/lens';
+import { Costumes } from './render/costumes';
+import { AccessoryTracker } from './lens/accessories';
+import { itemsForSkin } from './lens/costumes';
+import { Segmenter } from './tracking/segmenter';
+import { addLensSliders } from './ui/lens-sliders';
 import { FeatureExtractor } from './tracking/features';
 import { CONFIG } from './config';
 import { Tracker } from './tracking/tracker';
@@ -19,7 +25,7 @@ import type { TrackingResult } from './tracking/types';
 import { CameraFailure, onVideoFrames, startCamera } from './ui/camera';
 import { createControlBar } from './ui/controls';
 import { createDebugOverlay } from './ui/debug';
-import { Recorder } from './record/recorder';
+import { Recorder, pickRecordSource, type AppMode } from './record/recorder';
 import { computeLayout } from './render/layout';
 import { createStartScreen } from './ui/start-screen';
 
@@ -59,6 +65,49 @@ async function boot(): Promise<void> {
     }
   }
 
+  // Doodle Lens is the default mode. If WebGL2 or the costume art is unavailable, the puppet rig takes over.
+  let lens: LensRenderer | null = null;
+  let costumes: Costumes | null = null;
+  let mode: AppMode = 'puppet';
+  if (CONFIG.LENS_MODE) {
+    try {
+      lens = new LensRenderer();
+      costumes = await Costumes.load();
+      await lens.loadBackground().catch((err: unknown) => console.warn('Lens background failed to load', err));
+      mode = 'lens';
+    } catch (err) {
+      console.warn('Doodle Lens unavailable, using the puppet mode', err);
+      lens?.dispose();
+      lens = null;
+      costumes = null;
+    }
+  }
+  const lensOut = document.createElement('canvas');
+  lensOut.className = 'stage';
+  lensOut.setAttribute('role', 'img');
+  lensOut.setAttribute('aria-label', 'Your doodle twin');
+  lensOut.style.display = 'none';
+  stage.canvas.after(lensOut);
+  const lensCtx = lensOut.getContext('2d', { alpha: false });
+  if (!lensCtx) throw new Error('Canvas 2D is not available in this browser');
+  const accessories = new AccessoryTracker();
+  let segmenter: Segmenter | null = null;
+  /** Time between the last two animation frames while the lens draws, 0 otherwise. Feeds the segmentation governor. */
+  let renderMs = 0;
+  let lastRafMs = 0;
+  /** Collar pass: the person layer is kept here so the face can be redrawn over the collar. */
+  const personLayer = document.createElement('canvas');
+  const personCtx = personLayer.getContext('2d');
+  if (!personCtx) throw new Error('Canvas 2D is not available in this browser');
+  /** The lens draws while it exists, its context is alive and the camera has produced a frame. */
+  const lensActive = (): boolean => mode === 'lens' && lens !== null && !lens.lost;
+  const fitLens = (): void => {
+    const { w, h } = fitAspect(lensOut.width / lensOut.height, window.innerWidth, window.innerHeight);
+    lensOut.style.width = `${w}px`;
+    lensOut.style.height = `${h}px`;
+  };
+  window.addEventListener('resize', fitLens);
+
   /** The rig draws only while it exists and its WebGL context is alive. Otherwise the legacy character draws. */
   const rigActive = (): boolean => rig !== null && !rig.lost;
 
@@ -73,8 +122,15 @@ async function boot(): Promise<void> {
 
   // Skin swap: keep the old skin until the new one is decoded; on failure fall back to default.
   const layout = computeLayout(manifest.canvas);
+  /** The costume chosen in the UI. In lens mode it picks the accessory set. */
   let activeSkin: SkinId = 'default';
+  /** The skin currently loaded into the puppet rig or legacy character. */
+  let puppetSkin: SkinId = 'default';
   let swapToken = 0;
+  const applyAccessories = (): void => {
+    if (costumes) accessories.setItems(itemsForSkin(costumes.manifest, activeSkin));
+  };
+  applyAccessories();
   const video = document.createElement('video');
   video.className = 'camera-feed';
   video.setAttribute('aria-label', 'Your camera');
@@ -88,6 +144,8 @@ async function boot(): Promise<void> {
       return;
     }
     try {
+      // Record what is on screen: after a lens context loss the puppet is drawn even though the mode is still lens.
+      recorder.canvas = pickRecordSource(shownLens ? 'lens' : 'puppet', lensOut, stage.canvas);
       const { audio } = await recorder.start(
         (left) => controls.setRecording(true, left),
         (clip) => {
@@ -112,14 +170,68 @@ async function boot(): Promise<void> {
       controls.setPip(pipOn);
     },
     onDebugToggle: () => debug.toggle(),
+    onPuppetToggle: () => setMode(mode === 'lens' ? 'puppet' : 'lens'),
   });
+  if (lens) {
+    addLensSliders(debug, lens.params);
+    const l = lens;
+    l.onContextChange = () => {
+      if (l.failed) {
+        // The rebuild threw: the lens will not come back this session, so make the puppet the real mode.
+        mode = 'puppet';
+        controls.setPuppet(true, false);
+        controls.notify('Doodle Lens stopped after a graphics reset. Reload the page to get it back. Showing the puppet.');
+      } else if (l.lost) {
+        controls.setPuppet(true);
+        controls.notify('Doodle Lens paused: the graphics context was lost. Showing the puppet until it returns.');
+      } else {
+        controls.setPuppet(mode === 'puppet');
+        controls.notify('');
+      }
+      // A recording of the lens canvas would freeze, so end it and keep what was captured.
+      if (recorder.recording && l.lost) recorder.stop();
+    };
+  }
+  controls.setPuppet(mode === 'puppet', lens !== null);
+  const setMode = (next: AppMode): void => {
+    if (next === mode || !lens) return;
+    if (recorder.recording) {
+      controls.notify('Stop recording before switching modes.');
+      return;
+    }
+    mode = next;
+    controls.setPuppet(mode === 'puppet');
+    if (mode === 'puppet') {
+      debug.setTarget(stage.canvas);
+      // Bring the puppet to the costume chosen while in lens mode.
+      if (puppetSkin !== activeSkin) void selectPuppetSkin(activeSkin).then(() => (activeSkin = puppetSkin, controls.setSkin(activeSkin)));
+    } else {
+      applyAccessories();
+    }
+  };
   controls.setSkin(activeSkin);
   if (!Recorder.isSupported()) {
     controls.setRecordAvailable(false);
     controls.notify('This browser cannot record clips. Try Chrome, Edge or Firefox.');
   }
   const selectSkin = async (id: SkinId): Promise<void> => {
-    if (id === activeSkin) return;
+    if (lensActive()) {
+      if (id === activeSkin) return;
+      activeSkin = id;
+      applyAccessories();
+      controls.setSkin(id);
+      // Fog poof over the middle of the lens frame, scaled from the 1080x1920 stage it was drawn for.
+      const k = lensPoofScale();
+      background.poof(lensOut.width / 2 / k, (lensOut.height * 0.5) / k, performance.now());
+      return;
+    }
+    await selectPuppetSkin(id);
+    activeSkin = puppetSkin;
+    controls.setSkin(activeSkin);
+  };
+  const lensPoofScale = (): number => Math.max(0.2, (lensOut.height / CONFIG.STAGE_H) * 1.6);
+  const selectPuppetSkin = async (id: SkinId): Promise<void> => {
+    if (id === puppetSkin) return;
     const token = ++swapToken;
     let target = id;
     // Rig mode needs only the face patches; the legacy character needs the full skin.
@@ -133,27 +245,27 @@ async function boot(): Promise<void> {
       target = 'default';
       next = await load('default');
     }
-    if (token !== swapToken || target === activeSkin) {
-      controls.setSkin(activeSkin);
+    if (token !== swapToken || target === puppetSkin) {
+      controls.setSkin(puppetSkin);
       return;
     }
     if (r) {
       try {
         r.prepareSkin(target, await assets.loadRigSkin(target));
         if (token !== swapToken) {
-          controls.setSkin(activeSkin);
+          controls.setSkin(puppetSkin);
           return;
         }
         r.setSkin(target, next);
       } catch (err) {
         console.warn(`Rig skin "${target}" failed to load, keeping the current skin`, err);
-        controls.setSkin(activeSkin);
+        controls.setSkin(puppetSkin);
         return;
       }
     } else {
       character.setSkin(next as SkinAssets);
     }
-    activeSkin = target;
+    puppetSkin = target;
     controls.setSkin(target);
     background.poof(layout.centreX, layout.floorLineY - (manifest.canvas.floorY * layout.scale) / 2, performance.now());
   };
@@ -211,10 +323,10 @@ async function boot(): Promise<void> {
     const r = rig;
     r.onContextChange = () => {
       if (r.lost) {
-        const id = activeSkin;
+        const id = puppetSkin;
         assets.loadSkin(id).then((full) => character.setSkin(full), () => undefined);
       } else {
-        const id = activeSkin;
+        const id = puppetSkin;
         Promise.all([assets.loadRigSkin(id), assets.loadFace(id)])
           .then(([bitmaps, face]) => {
             r.prepareSkin(id, bitmaps);
@@ -225,7 +337,89 @@ async function boot(): Promise<void> {
     };
   }
 
+  let shownLens: boolean | null = null;
+  let lastVideoTime = -1;
+  let lastDrawnTrack = -1;
+  let trackVersion = 0;
+  const showCanvas = (lensOn: boolean): void => {
+    if (shownLens === lensOn) return;
+    shownLens = lensOn;
+    stage.canvas.style.display = lensOn ? 'none' : 'block';
+    lensOut.style.display = lensOn ? 'block' : 'none';
+    debug.setTarget(lensOn ? lensOut : stage.canvas);
+  };
+
+  /** Lens frame: background, doodled person, collar, the face again, then the other accessories, all on `lensOut`. */
+  const drawLens = (l: LensRenderer, c: Costumes, now: number): boolean => {
+    if (video.readyState < 2 || video.videoWidth === 0) return false;
+    if (video.currentTime !== lastVideoTime) {
+      lastVideoTime = video.currentTime;
+      l.passScale = segmenter && segmenter.interval === 2 ? CONFIG.LENS_SCALE_LOW : CONFIG.LENS_SCALE;
+      l.prepare(video);
+    }
+    const w = l.canvas.width;
+    const h = l.canvas.height;
+    if (lensOut.width !== w || lensOut.height !== h) {
+      lensOut.width = w;
+      lensOut.height = h;
+      fitLens();
+    }
+    if (lastDrawnTrack !== trackVersion) {
+      lastDrawnTrack = trackVersion;
+      const r = tracking ? latest : null;
+      const face = r && r.hasFace ? r.face : null;
+      accessories.update(
+        face ? face.landmarks : null,
+        face ? (face.blendshapes.get('jawOpen') ?? 0) : 0,
+        r && r.hasPose ? r.pose : null,
+        w,
+        h,
+        now,
+      );
+    }
+    l.render('background');
+    lensCtx.drawImage(l.canvas, 0, 0);
+    l.render('person');
+    lensCtx.drawImage(l.canvas, 0, 0);
+    // The collar sits over the body but under the face: draw it, then put the face oval of the person back on top.
+    let collar = false;
+    for (const s of accessories.states) if (s.kind === 'collar' && s.alpha > 0.01 && s.primed) collar = true;
+    if (collar && accessories.hasFace) {
+      if (personLayer.width !== w || personLayer.height !== h) {
+        personLayer.width = w;
+        personLayer.height = h;
+      }
+      personCtx.clearRect(0, 0, w, h);
+      personCtx.drawImage(l.canvas, 0, 0);
+      for (const s of accessories.states) if (s.kind === 'collar') c.draw(lensCtx, s);
+      const m = accessories.faceMetrics;
+      lensCtx.save();
+      lensCtx.beginPath();
+      lensCtx.ellipse(m.ovalX, m.ovalY, m.faceWidth * CONFIG.COLLAR_FACE_CLIP_RX, m.ovalH * CONFIG.COLLAR_FACE_CLIP_RY, m.roll, 0, Math.PI * 2);
+      lensCtx.clip();
+      lensCtx.drawImage(personLayer, 0, 0);
+      lensCtx.restore();
+    }
+    for (const s of accessories.states) if (s.kind !== 'collar') c.draw(lensCtx, s);
+    const k = lensPoofScale();
+    lensCtx.setTransform(k, 0, 0, k, 0, 0);
+    background.drawPoof(lensCtx, now);
+    lensCtx.setTransform(1, 0, 0, 1, 0, 0);
+    return true;
+  };
+
   const render = (now: number): void => {
+    if (lens && costumes && lensActive() && tracking && drawLens(lens, costumes, now)) {
+      // A gap longer than 250 ms is a hidden tab or a stall, not a load figure.
+      renderMs = lastRafMs > 0 && now - lastRafMs < 250 ? now - lastRafMs : 0;
+      lastRafMs = now;
+      showCanvas(true);
+      requestAnimationFrame(render);
+      return;
+    }
+    lastRafMs = 0;
+    renderMs = 0;
+    showCanvas(false);
     if (!rigActive() && !tracking) character.setFace(eyes.update(null, now), 'M', false);
     const { ctx } = stage;
     background.draw(ctx, now);
@@ -244,11 +438,25 @@ async function boot(): Promise<void> {
   start.onStart(async () => {
     start.showLoading();
     try {
-      const [tracker] = await Promise.all([Tracker.create(), startCamera(video)]);
+      const [tracker, seg] = await Promise.all([
+        Tracker.create(),
+        lens ? Segmenter.create().catch((err: unknown) => (console.warn('Segmenter unavailable', err), null)) : Promise.resolve(null),
+        startCamera(video),
+      ]).then(([t, sg]) => [t, sg] as const);
+      segmenter = seg;
+      if (lens && !seg) controls.notify('Background cut-out unavailable: showing the whole frame.');
       onVideoFrames(video, (now) => {
         const result = tracker.detect(video, now);
         aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
         latest = result;
+        trackVersion++;
+        if (lens && lensActive()) {
+          if (segmenter) {
+            if (segmenter.update(video, now, renderMs)) lens.setMask(segmenter.mask, segmenter.width, segmenter.height);
+          }
+          debug.update({ result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
+          return;
+        }
         if (rig && rigActive()) {
           debug.update({ result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
           return;

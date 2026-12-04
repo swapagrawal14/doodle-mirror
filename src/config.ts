@@ -120,8 +120,10 @@ export const CONFIG = {
   ELBOW_BLEND_PX: 80,
   /** Max whole-body lean from the shoulder line, degrees. */
   LEAN_MAX_DEG: 8,
-  /** A bone with a landmark below this visibility eases to rest. */
-  RIG_VISIBILITY_MIN: 0.5,
+  /** A bone with a landmark below this visibility counts as lost (it holds, then eases to rest). */
+  RIG_VISIBILITY_MIN: 0.3,
+  /** How long a bone holds its last tracked angle after its landmark is lost, ms, before easing to rest. */
+  RIG_HOLD_MS: 1000,
   /** Time to ease a bone to rest (and back), ms. */
   REST_EASE_MS: 300,
   /** Shoulder height to vertical bob: stage px per unit of normalized image height, and its clamp. */
@@ -143,6 +145,78 @@ export const CONFIG = {
   RECORD_MAX_SECONDS: 30,
   RECORD_FPS: 30,
   RECORD_COUNTDOWN_S: 3,
+
+  // Doodle Lens (render/lens.ts)
+  /** The lens canvas is never taller than this (720p). */
+  LENS_MAX_HEIGHT: 720,
+  /** Smoothing and ink passes run at this fraction of the lens size. Lower it on slow phones. */
+  LENS_SCALE: 0.75,
+  /** Kuwahara radius in pass pixels (0 = off, max 4). */
+  LENS_SMOOTH_RADIUS: 2,
+  /** Colour levels per channel after quantising. */
+  LENS_LEVELS: 6,
+  /** Saturation multiplier before quantising (1 = unchanged). */
+  LENS_SATURATION: 1.25,
+  /** Ink line strength 0..1. */
+  LENS_INK_STRENGTH: 0.9,
+  /** Difference of Gaussians threshold: higher means fewer, bolder lines. */
+  LENS_INK_THRESHOLD: 0.3,
+  /** XDoG gain applied to the difference of Gaussians before thresholding. */
+  LENS_INK_GAIN: 8,
+  /** XDoG tanh sharpness: higher gives harder, pen-like line edges. */
+  LENS_INK_SHARPNESS: 6,
+  /** Paper grain amplitude 0..1 (very subtle). */
+  LENS_GRAIN: 0.03,
+  /** Person mask edge feather in output pixels. */
+  LENS_FEATHER_PX: 2,
+  /** Segmentation runs every frame until the frame rate drops under this, then every 2nd frame. */
+  LENS_MIN_FPS: 24,
+  /**
+   * Segmentation goes back to every frame once the render loop (requestAnimationFrame, which also feels the
+   * segmentation cost) is above this. Kept under 60 so a 60 Hz display can reach it.
+   */
+  LENS_RECOVER_FPS: 45,
+  /** Smoothing of the frame time average used by the segmentation governor (0..1, higher reacts faster). */
+  LENS_FPS_EMA: 0.1,
+  /** Minimum frames between segmentation rate changes, so the governor cannot flip-flop. */
+  LENS_GOVERNOR_DWELL_FRAMES: 90,
+
+  // Doodle Lens costumes (lens/accessories.ts)
+  /** Default mode: Doodle Lens. false starts in the puppet rig (the Puppet button still toggles at runtime). */
+  LENS_MODE: true,
+  /** Fangs show only while jawOpen is above this. */
+  FANG_JAW_OPEN: 0.15,
+  /** Once shown, fangs hide again only when jawOpen falls below FANG_JAW_OPEN minus this (stops flicker at the gate). */
+  FANG_JAW_HYSTERESIS: 0.03,
+  /** Fang width as a multiple of the mouth width (landmarks 61 to 291). */
+  FANG_WIDTH_PER_MOUTH: 1.15,
+  /** Collar width as a multiple of the shoulder width when both shoulders are visible. */
+  COLLAR_WIDTH_PER_SHOULDER: 2.4,
+  /** Collar width as a multiple of the face width when shoulders are not tracked. */
+  COLLAR_WIDTH_PER_FACE: 3.2,
+  /** How far below the chin the collar anchor sits, in face widths. */
+  COLLAR_DROP_FACES: 0.12,
+  /** The face is redrawn over the collar through an ellipse: half width in face widths, half height in face oval heights. */
+  COLLAR_FACE_CLIP_RX: 0.5,
+  COLLAR_FACE_CLIP_RY: 0.5,
+  /** Ghost hood: face oval width in the art maps to this multiple of the tracked face width. */
+  HOOD_OVAL_PER_FACE: 1.15,
+  /** Hair clip width as a multiple of the face width. */
+  CLIP_WIDTH_PER_FACE: 0.35,
+  /** Hair clip sits this many face widths above the screen-left temple, along the face's up axis. */
+  CLIP_RISE_FACES: 0.5,
+  /** Hair clip shifts this many face widths toward the face centre from the temple. */
+  CLIP_INSET_FACES: 0.05,
+  /** One Euro filter for accessory placement (x, y, width in lens px; rotation in radians). */
+  ACCESSORY_MIN_CUTOFF: 1.2,
+  ACCESSORY_BETA: 0.01,
+  ACCESSORY_D_CUTOFF: 1.0,
+  /** Accessories fade in and out over this time, ms (face found or lost, fangs gate). */
+  ACCESSORY_FADE_MS: 150,
+  /** Ink outline drawn around each accessory sprite, as a fraction of the sprite width. */
+  ACCESSORY_OUTLINE: 0.012,
+  /** Pass scale used while the frame governor has dropped segmentation to every 2nd frame (the loop is slow). */
+  LENS_SCALE_LOW: 0.5,
 } as const;
 
 export type Config = typeof CONFIG;

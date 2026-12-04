@@ -27,6 +27,7 @@ describe('other shortcuts', () => {
     expect(shortcutForKey('R')).toBe('record');
     expect(shortcutForKey('c')).toBe('pip');
     expect(shortcutForKey('D')).toBe('debug');
+    expect(shortcutForKey('p')).toBe('puppet');
     expect(shortcutForKey('x')).toBeNull();
     expect(shortcutForKey('Enter')).toBeNull();
   });

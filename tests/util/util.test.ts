@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { easeInOutCubic, easeOutBack } from '../../src/util/easing';
-import { clamp, createPrng, ema, lerp, smoothstep } from '../../src/util/math';
+import { clamp, createPrng, ema, lerp, lerpAngle, smoothstep } from '../../src/util/math';
 
 describe('easing', () => {
   it('easeOutBack hits endpoints and overshoots', () => {
@@ -49,5 +49,18 @@ describe('math', () => {
       expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThan(1);
     }
+  });
+});
+
+describe('lerpAngle', () => {
+  it('takes the shortest arc across +-PI', () => {
+    const mid = lerpAngle(3.0, -3.0, 0.5);
+    expect(Math.abs(Math.abs(mid) - Math.PI)).toBeLessThan(1e-9);
+    expect(lerpAngle(3.0, -3.0, 0.25)).toBeGreaterThan(3.0);
+  });
+  it('hits the endpoints and eases toward 0 the short way', () => {
+    expect(lerpAngle(0, 2, 0)).toBeCloseTo(0, 9);
+    expect(lerpAngle(0, 2, 1)).toBeCloseTo(2, 9);
+    expect(lerpAngle(0, -2, 0.5)).toBeCloseTo(-1, 9);
   });
 });

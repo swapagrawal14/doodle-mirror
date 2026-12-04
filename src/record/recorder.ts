@@ -36,13 +36,23 @@ export function remainingSeconds(elapsedMs: number, maxSeconds: number = CONFIG.
   return Math.max(0, Math.ceil(maxSeconds - elapsedMs / 1000));
 }
 
-/** Records only the stage canvas (never the webcam image) plus optional mic audio. */
+export type AppMode = 'lens' | 'puppet';
+
+/** The canvas to record: the lens composite in lens mode, the rig stage in puppet mode. */
+export function pickRecordSource<T>(mode: AppMode, lens: T, stage: T): T {
+  return mode === 'lens' ? lens : stage;
+}
+
+/**
+ * Records one canvas plus optional mic audio. The canvas is the lens composite (doodled person, background and
+ * costume pieces, never the raw webcam image) or the rig stage; `canvas` can be switched between recordings.
+ */
 export class Recorder {
   private recorder: MediaRecorder | null = null;
   private timer = 0;
   private chunks: Blob[] = [];
 
-  constructor(private readonly canvas: HTMLCanvasElement) {}
+  constructor(public canvas: HTMLCanvasElement) {}
 
   static isSupported(): boolean {
     return typeof MediaRecorder !== 'undefined' && pickMimeType((m) => MediaRecorder.isTypeSupported(m)) !== null;

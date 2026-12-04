@@ -1,5 +1,5 @@
 import { CONFIG } from '../config';
-import { clamp, ema } from '../util/math';
+import { clamp, ema, lerpAngle } from '../util/math';
 import { OneEuroAngleFilter, OneEuroFilter } from '../util/oneEuro';
 
 export interface PoseLandmark {
@@ -66,20 +66,33 @@ export interface RigPose {
   shouldersVisible: boolean;
 }
 
-class Bone {
+/**
+ * One smoothed bone angle. While its landmarks are lost it holds the last tracked angle for
+ * CONFIG.RIG_HOLD_MS, then eases to rest (0) over CONFIG.REST_EASE_MS along the shortest arc.
+ * Angle and weight are separate states; the raw angle is never scaled.
+ */
+export class Bone {
   readonly filter = new OneEuroAngleFilter(CONFIG.ONE_EURO_MIN_CUTOFF, CONFIG.ONE_EURO_BETA, CONFIG.ONE_EURO_D_CUTOFF);
-  /** 0 = at rest, 1 = following the tracker. */
+  /** 0 = at rest, 1 = following (or holding) the tracked angle. */
   weight = 0;
+  /** Last tracked angle, wrapped to (-PI, PI]. */
   filtered = 0;
+  /** How long the bone has been lost, ms. */
+  lostMs = 0;
 
   update(angle: number, visible: boolean, nowMs: number, dtMs: number): number {
     if (visible) {
-      // Coming back from rest: start the filter at the new angle so the arm does not sweep from an old value.
-      if (this.weight === 0) this.filter.reset();
+      // Coming back after the hold expired: start the filter at the new angle so the arm does not sweep from a
+      // stale value. A short dropout keeps the filter history, so a flickering visibility does not jump the bone.
+      if (this.lostMs >= CONFIG.RIG_HOLD_MS || this.weight === 0) this.filter.reset();
+      this.lostMs = 0;
       this.filtered = wrapAngle(this.filter.filter(angle, nowMs));
+    } else {
+      this.lostMs += dtMs;
     }
-    this.weight = easeWeight(this.weight, visible ? 1 : 0, dtMs, CONFIG.REST_EASE_MS);
-    return this.filtered * this.weight;
+    const follow = visible || this.lostMs < CONFIG.RIG_HOLD_MS;
+    this.weight = easeWeight(this.weight, follow ? 1 : 0, dtMs, CONFIG.REST_EASE_MS);
+    return lerpAngle(0, this.filtered, this.weight);
   }
 }
 

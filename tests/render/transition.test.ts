@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../../src/config';
 import { computeLayout } from '../../src/render/layout';
-import { fitStage } from '../../src/render/stage';
+import { fitAspect, fitStage } from '../../src/render/stage';
 import { createTransitionSample, sampleTransition, transitionDuration } from '../../src/render/transition';
 
 describe('cut transition', () => {
@@ -71,5 +71,11 @@ describe('layout', () => {
   it('fits the 9:16 stage into any box', () => {
     expect(fitStage(540, 2000)).toEqual({ w: 540, h: 960 });
     expect(fitStage(2000, 960)).toEqual({ w: 540, h: 960 });
+  });
+  it('fits the lens canvas by its own aspect ratio', () => {
+    expect(fitAspect(4 / 3, 800, 1000)).toEqual({ w: 800, h: 600 });
+    expect(fitAspect(4 / 3, 2000, 300)).toEqual({ w: 400, h: 300 });
+    expect(fitAspect(9 / 16, 1000, 800)).toEqual({ w: 450, h: 800 });
+    expect(fitAspect(0, 100, 100)).toEqual({ w: 0, h: 0 });
   });
 });

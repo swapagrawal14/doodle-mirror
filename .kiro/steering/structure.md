@@ -12,19 +12,21 @@ doodle-mirror/
 │  ├─ skins/<skin>/poses/<pose>.png        full-body poses, transparent, one shared canvas size
 │  ├─ skins/<skin>/face/eyes_<state>.png   eye patches   (open | half | closed)
 │  ├─ skins/<skin>/face/mouth_<shape>.png  mouth patches (A | E | O | M | smile | laugh)
-│  └─ bg/                  background plate(s)
+│  ├─ lens/                lens.json + costume PNGs for Doodle Lens (fangs, collar, hood, clips)
+│  └─ bg/                  background plate(s), haunted.png is the lens background
 ├─ public/models, public/wasm   MediaPipe files fetched by `npm run fetch-models` (gitignored)
 ├─ src/
 │  ├─ main.ts              bootstraps: permissions screen, loads manifest, starts loop
 │  ├─ assets/manifest.ts   types + loader + validator for manifest.json
-│  ├─ tracking/            tracker.ts (MediaPipe setup + loop), features.ts (landmarks → features)
+│  ├─ tracking/            tracker.ts (MediaPipe setup + loop), features.ts (landmarks → features), segmenter.ts + segment-governor.ts (person mask, fps governor)
 │  ├─ pose/                classifier.ts (features → scores), hysteresis.ts (stable pose state)
 │  ├─ face/                eyes.ts (EAR → open/half/closed), visemes.ts (blendshapes/audio → mouth)
 │  ├─ rig/                 solver.ts (landmarks → bone angles, lean, bob), mesh.ts (arm skinning), face.ts (mouth/eye mapping), manifest.ts (rig.json)
-│  ├─ render/              stage.ts, rig.ts (default live rig renderer), character.ts (legacy pose mode), background.ts
+│  ├─ lens/                accessories.ts (landmarks to costume placement, One Euro smoothing, fang gate), costumes.ts (lens.json parse and validation). No DOM.
+│  ├─ render/              lens.ts (default Doodle Lens WebGL2 renderer), lens-math.ts, costumes.ts (loads and draws accessory sprites), stage.ts, rig.ts (puppet rig renderer), character.ts (legacy pose mode), background.ts
 │  ├─ audio/               mic.ts, haunt.ts
 │  ├─ record/              recorder.ts
-│  ├─ ui/                  controls.ts, styles.css
+│  ├─ ui/                  controls.ts (outfits, Puppet toggle), lens-sliders.ts, debug.ts, styles.css
 │  └─ util/                easing.ts, math.ts, oneEuro.ts
 ├─ tests/                  Vitest specs mirroring src/
 ├─ scripts/fetch-models.mjs
