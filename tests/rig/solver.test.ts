@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../../src/config';
 import { ARM_LANDMARKS, RigSolver, boneAngle, easeWeight, shoulderTilt, type PoseLandmark } from '../../src/rig/solver';
 
+/** Frames (33 ms) for a lost bone to hold and then ease fully to rest. */
+const settle = Math.ceil((CONFIG.RIG_HOLD_MS + CONFIG.REST_EASE_MS) / 33) + 2;
 const deg = (r: number): number => (r * 180) / Math.PI;
 
 function blank(): PoseLandmark[] {
@@ -73,7 +75,10 @@ describe('RigSolver', () => {
     const tracked = s.pose.R.fore;
     expect(deg(tracked)).toBeGreaterThan(80);
     lm[16].visibility = 0.1;
-    s.update(lm, 1, (t += 33));
+    // Holds through RIG_HOLD_MS, then eases.
+    for (let i = 0; i < Math.floor(CONFIG.RIG_HOLD_MS / 33) - 1; i++) s.update(lm, 1, (t += 33));
+    expect(s.pose.R.fore).toBeCloseTo(tracked, 6);
+    for (let i = 0; i < 3; i++) s.update(lm, 1, (t += 33));
     expect(s.pose.R.fore).toBeGreaterThan(0.5 * tracked);
     expect(s.pose.R.fore).toBeLessThan(tracked);
     const steps = Math.ceil(CONFIG.REST_EASE_MS / 33) + 1;
@@ -91,7 +96,7 @@ describe('RigSolver', () => {
     let t = 0;
     for (let i = 0; i < 10; i++) s.update(lm, 1, (t += 33));
     lm[14].visibility = 0;
-    for (let i = 0; i < 12; i++) s.update(lm, 1, (t += 33));
+    for (let i = 0; i < settle; i++) s.update(lm, 1, (t += 33));
     expect(s.pose.R.upper).toBeCloseTo(0, 6);
     expect(s.pose.R.fore).toBeCloseTo(0, 6);
   });
@@ -105,12 +110,67 @@ describe('RigSolver', () => {
     expect(s.pose.R.upper).not.toBe(0);
     lm[11].visibility = 0.1;
     lm[12].visibility = 0.1;
-    for (let i = 0; i < 12; i++) s.update(lm, 1, (t += 33));
+    for (let i = 0; i < settle; i++) s.update(lm, 1, (t += 33));
     expect(s.pose.shouldersVisible).toBe(false);
     expect(s.pose.R.upper).toBeCloseTo(0, 6);
     expect(s.pose.lean).toBeCloseTo(0, 6);
     s.update(null, 1, t + 33);
     expect(s.pose.L.upper).toBeCloseTo(0, 6);
+  });
+
+  it('holds the pose for RIG_HOLD_MS after wrist visibility drops, with the elbow still visible (hand above head)', () => {
+    const s = new RigSolver();
+    const lm = upright();
+    lm[14] = { x: 0.6, y: 0.3, visibility: 1 };
+    lm[16] = { x: 0.6, y: 0.1, visibility: 1 }; // hand above head
+    let t = 0;
+    for (let i = 0; i < 20; i++) s.update(lm, 1, (t += 33));
+    const fore = s.pose.R.fore;
+    const upper = s.pose.R.upper;
+    expect(Math.abs(deg(fore))).toBeCloseTo(180, 3);
+    lm[16].visibility = 0.1;
+    const start = t;
+    while (t - start < CONFIG.RIG_HOLD_MS - 33) {
+      s.update(lm, 1, (t += 33));
+      expect(s.pose.R.fore).toBeCloseTo(fore, 6);
+      expect(s.pose.R.upper).toBeCloseTo(upper, 6);
+    }
+    while (t - start < CONFIG.RIG_HOLD_MS + CONFIG.REST_EASE_MS + 66) s.update(lm, 1, (t += 33));
+    expect(s.pose.R.fore).toBeCloseTo(0, 6);
+  });
+
+  it('re-acquiring after a lost spell restarts cleanly without sweeping from the stale angle', () => {
+    const s = new RigSolver();
+    const lm = upright();
+    lm[16] = { x: 0.8, y: 0.55, visibility: 1 };
+    let t = 0;
+    for (let i = 0; i < 20; i++) s.update(lm, 1, (t += 33));
+    lm[16].visibility = 0;
+    for (let i = 0; i < settle; i++) s.update(lm, 1, (t += 33));
+    expect(s.pose.R.fore).toBeCloseTo(0, 6);
+    lm[16] = { x: 0.6, y: 0.7, visibility: 1 };
+    s.update(lm, 1, (t += 33));
+    // Target is straight down (0); the filter restarted there, so no residual of the old ~90 deg.
+    expect(s.pose.R.fore).toBeCloseTo(0, 6);
+    // Re-acquire during the hold keeps the weight at 1.
+    lm[16] = { x: 0.8, y: 0.55, visibility: 1 };
+    for (let i = 0; i < 40; i++) s.update(lm, 1, (t += 33));
+    const tracked = s.pose.R.fore;
+    lm[16].visibility = 0;
+    for (let i = 0; i < 5; i++) s.update(lm, 1, (t += 33));
+    lm[16].visibility = 1;
+    s.update(lm, 1, (t + 33));
+    expect(s.pose.R.fore).toBeCloseTo(tracked, 1);
+  });
+
+  it('uses the lowered visibility threshold', () => {
+    expect(CONFIG.RIG_VISIBILITY_MIN).toBe(0.3);
+    const s = new RigSolver();
+    const lm = upright();
+    lm[16] = { x: 0.8, y: 0.55, visibility: 0.4 };
+    let t = 0;
+    for (let i = 0; i < 20; i++) s.update(lm, 1, (t += 33));
+    expect(deg(s.pose.R.fore)).toBeGreaterThan(80);
   });
 
   it('clamps lean to +/-LEAN_MAX_DEG, clockwise positive', () => {

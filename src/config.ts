@@ -120,8 +120,10 @@ export const CONFIG = {
   ELBOW_BLEND_PX: 80,
   /** Max whole-body lean from the shoulder line, degrees. */
   LEAN_MAX_DEG: 8,
-  /** A bone with a landmark below this visibility eases to rest. */
-  RIG_VISIBILITY_MIN: 0.5,
+  /** A bone with a landmark below this visibility counts as lost (it holds, then eases to rest). */
+  RIG_VISIBILITY_MIN: 0.3,
+  /** How long a bone holds its last tracked angle after its landmark is lost, ms, before easing to rest. */
+  RIG_HOLD_MS: 1000,
   /** Time to ease a bone to rest (and back), ms. */
   REST_EASE_MS: 300,
   /** Shoulder height to vertical bob: stage px per unit of normalized image height, and its clamp. */

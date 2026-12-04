@@ -2,6 +2,13 @@ export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+/** Interpolates between two angles in radians along the shortest arc. Result is wrapped to (-PI, PI]. */
+export function lerpAngle(a: number, b: number, t: number): number {
+  const d = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  const r = a + d * t;
+  return Math.atan2(Math.sin(r), Math.cos(r));
+}
+
 export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
