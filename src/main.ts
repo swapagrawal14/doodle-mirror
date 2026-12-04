@@ -821,6 +821,10 @@ async function boot(): Promise<void> {
         activeTracker ? activeTracker.mirror : true,
       );
     }
+    {
+      const r = tracking ? latest : null;
+      l.setFace(r && r.hasFace ? r.face.landmarks : null);
+    }
     const fxReady = fxOn ? fxSprites : null;
     const fxLive = fxReady !== null;
     const fx = policy.particles ? fxReady : null; // reduced motion: no particles, the wave trigger still runs

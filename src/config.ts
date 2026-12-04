@@ -222,9 +222,18 @@ export const CONFIG = {
   /** Face landmark ink strokes (lens/face-ink.ts). Widths are multiples of the lens ink width. */
   FACE_INK_JAW_WIDTH: 1,
   FACE_INK_BROW_WIDTH: 1.15,
-  FACE_INK_EYE_WIDTH: 1.15,
+  FACE_INK_EYE_WIDTH: 0.6,
   FACE_INK_NOSE_WIDTH: 0.8,
   FACE_INK_LIP_WIDTH: 0.9,
+  /** Eyes and mouth keep the real camera pixels: ellipse fitted to the landmark ring, grown by this factor. */
+  LENS_PRESERVE_EYE_GROW: 1.2,
+  LENS_PRESERVE_MOUTH_GROW: 1.1,
+  /** Soft edge of the preserve ellipses, as a fraction of their radius. */
+  LENS_PRESERVE_FEATHER: 0.25,
+  /** Cel look strength inside the face oval (1 = full cel flattening, 0 = real camera pixels). Skin keeps texture. */
+  LENS_FACE_SMOOTH: 0.45,
+  /** Soft edge of the face oval, as a fraction of its radius. */
+  LENS_FACE_FEATHER: 0.2,
   /** Stroke point wobble in css px (before pxScale). */
   FACE_INK_WOBBLE_PX: 0.9,
   /** Alpha of the face strokes. */

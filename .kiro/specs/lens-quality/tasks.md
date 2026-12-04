@@ -8,3 +8,12 @@
 - [x] 6. UI: bottom dock, bigger status and error text, non-modal onboarding, start button yield (`index.html`, `ui/*`, `styles.css`).
 - [x] 7. Docs and checks: README, steering, lint, tests, `GITHUB_PAGES=true npm run build`.
 - [ ] 8. Device check (not possible in the sandbox): look and fps on a real Android Chrome phone, 1280x720 negotiation, MediaPipe delegate, perspective feel, tuned One Euro numbers, head pose constants, selfie mirror with a raised right hand.
+
+## Polish v3 (see `../lens-polish-v3`)
+
+- [x] 1. Eyes and face: real pixels kept in eyes and mouth, weaker smoothing on the face oval, thin eye outline.
+- [ ] 2. Item 2 (see lens-polish-v3 tasks).
+- [ ] 3. Item 3 (see lens-polish-v3 tasks).
+- [ ] 4. Item 4 (see lens-polish-v3 tasks).
+- [ ] 5. Item 5 (see lens-polish-v3 tasks).
+- [ ] 6. Device check (not possible in the sandbox): eyes, mouth and face skin on a real phone.

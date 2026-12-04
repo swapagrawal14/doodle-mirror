@@ -294,3 +294,49 @@ export function coverUv(texW: number, texH: number, outW: number, outH: number):
   const sy = texAspect / outAspect;
   return { sx: 1, sy, ox: 0, oy: (1 - sy) / 2 };
 }
+
+/**
+ * Face regions for the shader: eye right, eye left, mouth, face oval. Each is a rotated ellipse in canvas pixels,
+ * 8 floats per region: cx, cy, cos, sin, rx, ry, 0, 0 (two vec4 in GLSL). Built by lens/face-regions.ts.
+ */
+export const REGION_EYE_R = 0;
+export const REGION_EYE_L = 1;
+export const REGION_MOUTH = 2;
+export const REGION_FACE = 3;
+export const REGION_STRIDE = 8;
+export const REGION_FLOATS = REGION_STRIDE * 4;
+
+/** Normalised radius of the point (px, py) in region `region` (1 on the ellipse edge). Mirrors regionRadius in GLSL. */
+export function regionRadius(regions: ArrayLike<number>, region: number, px: number, py: number): number {
+  const o = region * REGION_STRIDE;
+  const dx = px - regions[o];
+  const dy = py - regions[o + 1];
+  const u = dx * regions[o + 2] + dy * regions[o + 3];
+  const v = -dx * regions[o + 3] + dy * regions[o + 2];
+  return Math.hypot(u / Math.max(regions[o + 4], 1e-4), v / Math.max(regions[o + 5], 1e-4));
+}
+
+/** 1 inside the ellipse, 0 outside, with a soft edge of `feather` (fraction of the radius) around the edge. */
+export function regionWeight(regions: ArrayLike<number>, region: number, px: number, py: number, feather: number): number {
+  return 1 - smoothstep(1 - feather, 1 + feather, regionRadius(regions, region, px, py));
+}
+
+/** 0..1: how much the real camera pixel must be kept (inside either eye or the mouth). No ink, no cel, no smoothing. */
+export function preserveWeight(regions: ArrayLike<number>, px: number, py: number, feather: number = CONFIG.LENS_PRESERVE_FEATHER): number {
+  return Math.max(
+    regionWeight(regions, REGION_EYE_R, px, py, feather),
+    regionWeight(regions, REGION_EYE_L, px, py, feather),
+    regionWeight(regions, REGION_MOUTH, px, py, feather),
+  );
+}
+
+/** Cel strength multiplier of the face oval: `LENS_FACE_SMOOTH` inside the face, 1 outside. */
+export function faceSmoothScale(regions: ArrayLike<number>, px: number, py: number): number {
+  const inside = regionWeight(regions, REGION_FACE, px, py, CONFIG.LENS_FACE_FEATHER);
+  return 1 + (CONFIG.LENS_FACE_SMOOTH - 1) * inside;
+}
+
+/** Final smoothing scale at a pixel: 0 on eyes and mouth, `faceSmoothScale` elsewhere. Mirrors the shader's cel mix. */
+export function smoothingScale(regions: ArrayLike<number>, px: number, py: number): number {
+  return (1 - preserveWeight(regions, px, py)) * faceSmoothScale(regions, px, py);
+}

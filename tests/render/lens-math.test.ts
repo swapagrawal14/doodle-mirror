@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../../src/config';
+import { FACE_OVAL, faceRegions } from '../../src/lens/face-regions';
+import { INNER_LIPS_HOLE, LEFT_EYE_HOLE, RIGHT_EYE_HOLE } from '../../src/lens/face-mesh';
+import type { Landmark } from '../../src/tracking/types';
 import {
+  REGION_FLOATS,
+  faceSmoothScale,
+  preserveWeight,
+  smoothingScale,
   bandSoftHalf,
   bandTone,
   boostSaturation,
@@ -243,5 +250,68 @@ describe('cel look maths', () => {
   });
   it('inkWidthCanvasPx scales css px by pxScale', () => {
     expect(inkWidthCanvasPx(3, 2)).toBe(6);
+  });
+});
+
+describe('eye and mouth preserve', () => {
+  const W = 640;
+  const H = 480;
+  // A synthetic face: eyes and mouth rings around known centres, jaw ring around the face centre.
+  function synthFace(): Landmark[] {
+    const lm: Landmark[] = [];
+    for (let i = 0; i < 478; i++) lm.push({ x: 0.5, y: 0.5, z: 0, visibility: 1 });
+    const ring = (idx: readonly number[], cx: number, cy: number, rx: number, ry: number): void => {
+      idx.forEach((i, k) => {
+        const a = (k / idx.length) * Math.PI * 2;
+        lm[i] = { x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry, z: 0, visibility: 1 };
+      });
+    };
+    ring(FACE_OVAL, 0.5, 0.5, 0.25, 0.35);
+    ring(RIGHT_EYE_HOLE, 0.4, 0.4, 0.04, 0.015);
+    ring(LEFT_EYE_HOLE, 0.6, 0.4, 0.04, 0.015);
+    ring(INNER_LIPS_HOLE, 0.5, 0.65, 0.05, 0.02);
+    // Axis points (eye and mouth corners, cheeks).
+    lm[33] = { x: 0.36, y: 0.4, z: 0, visibility: 1 };
+    lm[133] = { x: 0.44, y: 0.4, z: 0, visibility: 1 };
+    lm[362] = { x: 0.56, y: 0.4, z: 0, visibility: 1 };
+    lm[263] = { x: 0.64, y: 0.4, z: 0, visibility: 1 };
+    lm[78] = { x: 0.45, y: 0.65, z: 0, visibility: 1 };
+    lm[308] = { x: 0.55, y: 0.65, z: 0, visibility: 1 };
+    lm[234] = { x: 0.25, y: 0.5, z: 0, visibility: 1 };
+    lm[454] = { x: 0.75, y: 0.5, z: 0, visibility: 1 };
+    return lm;
+  }
+  const regions = new Float32Array(REGION_FLOATS);
+  faceRegions(synthFace(), W, H, regions);
+
+  it('is 1 at both eye centres and the inner mouth, with smoothing 0', () => {
+    for (const [x, y] of [[0.4, 0.4], [0.6, 0.4], [0.5, 0.65]]) {
+      expect(preserveWeight(regions, x * W, y * H)).toBe(1);
+      expect(smoothingScale(regions, x * W, y * H)).toBe(0);
+    }
+  });
+
+  it('is 0 on the cheek, forehead and outside the face', () => {
+    expect(preserveWeight(regions, 0.3 * W, 0.55 * H)).toBe(0);
+    expect(preserveWeight(regions, 0.5 * W, 0.2 * H)).toBe(0);
+    expect(preserveWeight(regions, 0.05 * W, 0.05 * H)).toBe(0);
+  });
+
+  it('reduces smoothing inside the face oval and keeps full smoothing outside', () => {
+    expect(faceSmoothScale(regions, 0.4 * W, 0.52 * H)).toBeCloseTo(CONFIG.LENS_FACE_SMOOTH, 5);
+    expect(smoothingScale(regions, 0.3 * W, 0.55 * H)).toBeLessThan(1);
+    expect(faceSmoothScale(regions, 0.05 * W, 0.05 * H)).toBe(1);
+    expect(smoothingScale(regions, 0.05 * W, 0.05 * H)).toBe(1);
+  });
+
+  it('fades in across the edge of an eye', () => {
+    const inner = preserveWeight(regions, 0.4 * W, 0.4 * H);
+    const edge = preserveWeight(regions, 0.4 * W + regions[4] * 1.0, 0.4 * H);
+    expect(edge).toBeGreaterThan(0);
+    expect(edge).toBeLessThan(inner);
+  });
+
+  it('refuses a short landmark list', () => {
+    expect(faceRegions([], W, H, new Float32Array(REGION_FLOATS))).toBe(false);
   });
 });

@@ -1,7 +1,8 @@
 import { CONFIG } from '../config';
+import { faceRegions } from '../lens/face-regions';
 import { landmarksToClip, meshUvs, paintTriangles, FACE_VERTEX_COUNT } from '../lens/face-mesh';
 import type { Landmark } from '../tracking/types';
-import { GLSL_VIDEO_U, coverUv, defaultLensParams, featherHalfWidth, inkWidthCanvasPx, passSize, wobbleFrame, wobbleSeed, type LensParams } from './lens-math';
+import { GLSL_VIDEO_U, coverUv, defaultLensParams, featherHalfWidth, inkWidthCanvasPx, passSize, REGION_FLOATS, wobbleFrame, wobbleSeed, type LensParams } from './lens-math';
 
 /**
  * Which layer `render` draws.
@@ -82,6 +83,9 @@ precision highp float;
 uniform sampler2D u_base;
 uniform sampler2D u_mask;
 uniform sampler2D u_bg;
+uniform sampler2D u_video; // raw camera frame, kept untouched inside the eyes and mouth
+uniform vec4 u_reg[8]; // face regions: eye R, eye L, mouth, face oval (see REGION_* in lens-math.ts)
+uniform int u_hasFace;
 uniform vec4 u_bgFit; // scale xy, offset zw
 uniform vec2 u_size;  // output size in pixels
 uniform float u_bands; // 3 or 4
@@ -128,6 +132,17 @@ ${GLSL_VIDEO_U}
 float maskAt(vec2 uv) {
   float m = texture(u_mask, vec2(videoU(uv.x, u_mirror), uv.y)).r;
   return smoothstep(0.5 - u_feather, 0.5 + u_feather, m);
+}
+
+// Mirrors regionWeight in lens-math.ts. px is the position in canvas pixels, y down.
+float regionWeight(int k, vec2 px, float feather) {
+  vec4 a = u_reg[2 * k];
+  vec4 b = u_reg[2 * k + 1];
+  vec2 d = px - a.xy;
+  float u = d.x * a.z + d.y * a.w;
+  float v = -d.x * a.w + d.y * a.z;
+  float rad = length(vec2(u / max(b.x, 0.0001), v / max(b.y, 0.0001)));
+  return 1.0 - smoothstep(1.0 - feather, 1.0 + feather, rad);
 }
 
 float lumaAt(vec2 uv) { return dot(texture(u_base, uv).rgb, LUMA_W); }
@@ -213,9 +228,21 @@ void main() {
   }
 
   vec3 cel = celColour(texture(u_base, v_uv).rgb);
+  // Face: the cel look is weaker inside the face oval (skin keeps texture) and absent inside the eyes and mouth, which
+  // show the raw camera pixels: no bands, no smoothing, no ink. Mirrors smoothingScale in lens-math.ts.
+  float keep = 0.0;
+  if (u_hasFace == 1) {
+    vec2 px = vec2(v_uv.x * u_size.x, (1.0 - v_uv.y) * u_size.y);
+    keep = max(regionWeight(0, px, ${glf(C.LENS_PRESERVE_FEATHER)}), max(regionWeight(1, px, ${glf(C.LENS_PRESERVE_FEATHER)}), regionWeight(2, px, ${glf(C.LENS_PRESERVE_FEATHER)})));
+    float inFace = regionWeight(3, px, ${glf(C.LENS_FACE_FEATHER)});
+    vec3 rawCam = texture(u_video, vec2(videoU(v_uv.x, u_mirror), v_uv.y)).rgb;
+    float scale = (1.0 - keep) * (1.0 + (${glf(C.LENS_FACE_SMOOTH)} - 1.0) * inFace);
+    cel = mix(rawCam, cel, scale);
+  }
   // Outside the cut-out the person colour is ink, so the outline never shows the real room behind it.
   cel = mix(INK, cel, a);
-  vec3 col = mix(cel, INK, max(inkL, inkS));
+  float inkMul = 1.0 - keep;
+  vec3 col = mix(cel, INK, max(inkL, inkS) * inkMul);
   float a2 = max(a, inkS);
   if (u_layer == 2) { o = vec4(col * a2, a2); return; } // premultiplied
   o = vec4(mix(bg, col, a2), 1.0);
@@ -334,6 +361,8 @@ export class LensRenderer {
   private paperCanvas: HTMLCanvasElement | null = null;
   private paperKey = '';
   private readonly tones = new Float32Array(4);
+  private readonly regions = new Float32Array(REGION_FLOATS);
+  private hasFace = false;
   private hasMask = false;
   private maskH = 256;
   private bgImage: HTMLImageElement | null = null;
@@ -387,6 +416,14 @@ export class LensRenderer {
     if (this.disposed) return;
     this.bgImage = img;
     if (!this.contextLost) this.uploadBackground();
+  }
+
+  /**
+   * Sets the face regions (eyes, mouth, face oval) that keep real camera pixels and reduce smoothing. Pass null when there
+   * is no face. `landmarks` are the normalised, mirrored face landmarks. Allocation free.
+   */
+  setFace(landmarks: readonly Landmark[] | null): void {
+    this.hasFace = landmarks !== null && faceRegions(landmarks, this.canvas.width, this.canvas.height, this.regions);
   }
 
   /** Uploads a new person mask (R8, row 0 = top, unmirrored camera frame). Pass null to show the whole frame. */
@@ -471,6 +508,8 @@ export class LensRenderer {
     this.bind(0, this.base.tex);
     this.bind(1, this.maskTex);
     this.bind(2, this.bgTex);
+    this.bind(3, this.videoTex);
+    gl.uniform1i(c.u.u_video, 3);
     gl.uniform1i(c.u.u_base, 0);
     gl.uniform1i(c.u.u_mask, 1);
     gl.uniform1i(c.u.u_bg, 2);
@@ -489,6 +528,8 @@ export class LensRenderer {
     gl.uniform1f(c.u.u_wobbleSeed, wobbleSeed(wobbleFrame(nowMs, CONFIG.LENS_WOBBLE_HZ)));
     gl.uniform1f(c.u.u_skinWarm, p.skinWarm);
     gl.uniform1f(c.u.u_feather, featherHalfWidth(p.featherPx, h, this.maskH));
+    gl.uniform4fv(c.u.u_reg, this.regions);
+    gl.uniform1i(c.u.u_hasFace, this.hasFace ? 1 : 0);
     gl.uniform1i(c.u.u_hasMask, this.hasMask ? 1 : 0);
     gl.uniform1i(c.u.u_hasBg, this.bgImage ? 1 : 0);
     gl.uniform1f(c.u.u_mirror, this.mirror ? 1 : 0);
@@ -625,6 +666,7 @@ export class LensRenderer {
     this.composeP = this.link(COMPOSE_FRAG, [
       'u_base', 'u_mask', 'u_bg', 'u_bgFit', 'u_size', 'u_bands', 'u_tones', 'u_saturation', 'u_inkStrength',
       'u_inkRadius', 'u_wobbleAmp', 'u_wobbleSeed', 'u_skinWarm', 'u_feather', 'u_hasMask', 'u_hasBg', 'u_layer', 'u_mirror',
+      'u_video', 'u_reg', 'u_hasFace',
     ]);
     this.paperP = this.link(PAPER_FRAG, ['u_size', 'u_grain', 'u_vignette', 'u_cell', 'u_fibre']);
     // One oversized triangle covers the screen.
