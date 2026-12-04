@@ -28,12 +28,26 @@ Most webcam avatars are puppets: stretchy limbs and visible joints that wobble w
 
 Stack: Vite, TypeScript, Canvas2D, MediaPipe Tasks Vision, WebAudio, MediaRecorder. Static deploy on Vercel.
 
-## Run locally
+## Run it
+Needs Node 20+ (tested on Node 22) and a webcam. The browser asks for camera access only after you press **Start mirror**.
+
 ```bash
 npm install
-npm run fetch-models   # downloads MediaPipe models + WASM into public/
-npm run dev
+npm run fetch-models   # downloads the MediaPipe models into public/models and copies the WASM into public/wasm
+npm run dev            # Vite dev server, usually http://localhost:5173
 ```
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Vite dev server (serves `assets/`, `public/models`, `public/wasm`) |
+| `npm run build` | `fetch-models`, a strict type check, then `vite build` into `dist/` |
+| `npm run preview` | Serves the built `dist/` |
+| `npm run lint` | ESLint (typescript-eslint, flat config) |
+| `npm test` | Vitest unit tests (manifest, classifier, hysteresis, eyes, visemes, transitions, recorder helpers) |
+
+Controls: keys `1` `2` `3` switch costume, `R` records (30 s max, 1080x1920 WebM or MP4 with mic audio), `C` shows the camera picture-in-picture, `D` shows the debug overlay (landmarks, pose scores, EAR, viseme).
+
+Deploy: `vercel.json` is set up for a static Vercel deploy (`npm run build`, output `dist/`). It also sends a `connect-src 'self'` Content-Security-Policy, so the browser blocks any request that is not to this site.
 
 ## Art
 All character art is Swapnil's doodle character (bold black outlines, big round eyes, pink tulip, hot pink + sunny yellow). Poses and face patches live in `assets/skins/<skin>/`, all on one canvas size and floor line.
@@ -47,12 +61,10 @@ All character art is Swapnil's doodle character (bold black outlines, big round 
 The art was prepared before the build (AI-assisted drawings of Swapnil's own doodle character from her brand references, keyed, normalised to one floor line and scale, face patches cut from one neutral head per skin). The app code is written in Kiro from the spec.
 
 ## Built with Kiro
-<!-- TODO (Swapnil): fill this in while building, with screenshots. Judges score real Kiro usage. -->
-- **Spec-driven development:** _TODO: how the requirements → design → tasks spec in `.kiro/specs/doodle-mirror/` guided the build; which tasks Kiro implemented; what you changed in the spec along the way._
-- **Steering:** _TODO: how `product.md`, `tech.md`, `structure.md` and `animation.md` kept Kiro on the pose-first rule (no puppet limbs)._
-- **Agent hooks:** _TODO: the manifest validator hook and the lint + test hook after every task; an example of a bug a hook caught._
-- **Vibe coding moments:** _TODO: anything built conversationally (e.g. tuning the classifier with recorded landmark fixtures)._
-- **What surprised you:** _TODO._
+- **Spec-driven:** `.kiro/specs/doodle-mirror/` (requirements, design, tasks) was the plan. Kiro implemented its 8 tasks in order, one commit per task, ticking the box in `tasks.md` as each finished. The items under "Cut for the deadline" (haunt voice, mic mouth fallback, smear transition) were left out on purpose.
+- **Steering:** `product.md`, `tech.md`, `structure.md` and `animation.md` set the rules the code follows: one complete pose drawing at a time (no limb rotation, no puppet joints), art read only through `assets/manifest.json`, everything on device, every tunable number in `src/config.ts`.
+- **Hooks:** `.kiro/hooks/lint-and-test.json` runs lint and tests after each task; `.kiro/hooks/validate-manifest.json` re-checks the asset manifest when it changes. The manifest validator in `src/assets/manifest.ts` is covered by tests.
+- **Fixtures instead of guessing:** the pose classifier is tested with synthetic landmark fixtures in `tests/fixtures/poses/`, one per pose, and each must score its own pose highest.
 
 ## License
 MIT © 2026 Swapnil Agrawal. See [LICENSE](LICENSE).

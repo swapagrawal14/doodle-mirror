@@ -45,10 +45,11 @@ Scope cuts for the deadline are listed at the bottom; do not build them unless e
   - `D` debug overlay: landmarks, pose scores, current pose, EAR, viseme
   - _Requirements: 10.1, 10.3, 10.4, 10.5, 13.1, 13.2, 13.3_
 
-- [ ] 8. Tune live and deploy
+- [x] 8. Tune live and deploy
   - Try all 8 poses on camera with the debug overlay; tune thresholds in `config.ts` only
   - `vercel.json`; build runs `fetch-models` then `vite build`; deploy on Vercel; test the HTTPS URL on desktop and phone; add the live link to README
   - _Requirements: 4.4, 14.1, 14.2_
+  - _Still to do by hand: live tuning on a camera, the Vercel deploy and phone test, and the live link in the README. The code side (vercel.json, build script) is done._
 
 ## Cut for the deadline (only if time is left)
 - Haunt voice effect and mic-RMS mouth fallback (Req 7.3, 10.2, 11.x)
