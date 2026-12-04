@@ -23,7 +23,7 @@ import { FeatureExtractor } from './tracking/features';
 import { CONFIG } from './config';
 import { Tracker } from './tracking/tracker';
 import type { TrackingResult } from './tracking/types';
-import { CameraFailure, onVideoFrames, startCamera } from './ui/camera';
+import { CameraFailure, onVideoFrames, startCamera, startVideoFile } from './ui/camera';
 import { createControlBar } from './ui/controls';
 import { createDebugOverlay } from './ui/debug';
 import { createAirControls } from './ui/air-controls';
@@ -38,7 +38,12 @@ import { createPaintControls } from './ui/paint-controls';
 import { DEFAULT_PAINT, clampOpacity, paintFile, parsePaintParam, type PaintId } from './lens/paint';
 import { AirPen } from './air/pen';
 import { drawAirDoodle } from './render/air-doodle';
-import { persistFlag, resolveFlag } from './util/flags';
+import { flagFromSearch, persistFlag, resolveFlag } from './util/flags';
+import { runwayFrame, runwayOrder } from './runway/timeline';
+import { createRunwayToggle, createTitleCard } from './ui/runway-controls';
+import { resolveSrcParam } from './video/source';
+import { markOnboardingDone, shouldShowOnboarding } from './onboarding/state';
+import { createOnboarding } from './ui/onboarding';
 import { createBoothControls } from './ui/booth-controls';
 import { IDLE, cancel as boothCancel, countdownValue, isBusy, shotTaken, startSession, tick as boothTick, type BoothMode, type BoothOptions, type BoothState } from './booth/session';
 import { frameLayout, stripLayout } from './booth/layout';
@@ -56,6 +61,7 @@ const MANIFEST_URL = `${import.meta.env.BASE_URL}assets/manifest.json`;
 
 const DENIED_MESSAGE =
   'The camera is blocked. Click the camera icon in your address bar, choose Allow, then press Start mirror again.';
+const VIDEO_FAILED_MESSAGE = 'That video could not be played. Try another file, or use the camera.';
 const UNAVAILABLE_MESSAGE = 'No camera found. Plug one in and try again, or enjoy the doodle idling here.';
 
 async function boot(): Promise<void> {
@@ -814,18 +820,93 @@ async function boot(): Promise<void> {
   };
   requestAnimationFrame(render);
 
+  // Runway mode: a 30 second auto show over every costume. Off unless ?runway=1 or the Runway button. Lens mode only.
+  const runwayIds = runwayOrder();
+  const titleCard = createTitleCard(app);
+  let runwayStart = -1;
+  let runwayLast = -1;
+  let runwayRestore: CostumeId = 'default';
+  let runwayToken = 0;
+  const onRunwayInput = (e: Event): void => {
+    // The Runway button handles its own press.
+    if (e.target instanceof Element && e.target.closest('.runway-toggle')) return;
+    stopRunway(true);
+  };
+  function stopRunway(restore: boolean): void {
+    runwayToken++;
+    const wasOn = runwayStart >= 0;
+    runwayStart = -1;
+    runwayLast = -1;
+    window.removeEventListener('keydown', onRunwayInput);
+    window.removeEventListener('pointerdown', onRunwayInput);
+    titleCard.hide();
+    runwayToggle?.setOn(false);
+    if (wasOn && restore && lensActive()) void selectSkin(runwayRestore);
+  }
+  const runwayTick = (now: number): void => {
+    if (runwayStart < 0) return;
+    if (!lensActive()) {
+      stopRunway(false);
+      return;
+    }
+    const f = runwayFrame((now - runwayStart) / 1000, runwayIds);
+    if (f.done) {
+      stopRunway(true);
+      return;
+    }
+    if (f.index !== runwayLast) {
+      runwayLast = f.index;
+      const id = f.id as CostumeId;
+      if (id === activeSkin) {
+        // Already wearing it (the first look): still do the poof.
+        background.poof(lensOut.width / 2 / lensPoofScale(), (lensOut.height * 0.5) / lensPoofScale(), now);
+        voiceEngine.play('poof');
+      } else void selectSkin(id);
+    }
+    titleCard.update(f);
+    requestAnimationFrame(runwayTick);
+  };
+  const startRunway = (): void => {
+    if (!lens || !costumes || !lensActive() || !tracking) {
+      controls.notify('Runway needs Doodle Lens running. Start the mirror first.');
+      runwayToggle?.setOn(false);
+      return;
+    }
+    const token = ++runwayToken;
+    runwayRestore = activeSkin;
+    const cs = costumes;
+    // The show visits the extra costumes even when the More costumes toggle is off, so load their sprites first.
+    cs.loadItems(extraItemIds(cs.manifest))
+      .catch((err: unknown) => console.warn('Extra costumes failed to load', err))
+      .then(() => {
+        if (token !== runwayToken) return;
+        runwayStart = performance.now();
+        window.addEventListener('keydown', onRunwayInput);
+        window.addEventListener('pointerdown', onRunwayInput);
+        requestAnimationFrame(runwayTick);
+      });
+  };
+  const runwayToggle = lens ? createRunwayToggle(controls.element, (on) => (on ? startRunway() : stopRunway(true))) : null;
+
+  // Video source: ?src= (same origin only) or the "Use a video file" button replaces the camera.
+  const srcParamPresent = new URLSearchParams(window.location.search).has('src');
+  let videoUrl: string | null = resolveSrcParam(window.location.search, window.location.origin, import.meta.env.BASE_URL);
+  if (srcParamPresent && !videoUrl) console.warn('?src= ignored: only same-origin or relative paths are allowed');
+
   const start = createStartScreen(app);
+  // First run: three cards over the start screen, before the camera is requested. ?onboarding=0 skips them.
+  if (shouldShowOnboarding(window.location.search, airStorage)) createOnboarding(app, () => markOnboardingDone(airStorage));
   const extractor = new FeatureExtractor();
   const scores = createScores();
   const hysteresis = new Hysteresis();
 
-  start.onStart(async () => {
+  const begin = async (): Promise<void> => {
     start.showLoading();
     try {
       const [tracker, seg] = await Promise.all([
         Tracker.create(),
         lens ? Segmenter.create().catch((err: unknown) => (console.warn('Segmenter unavailable', err), null)) : Promise.resolve(null),
-        startCamera(video),
+        videoUrl ? startVideoFile(video, videoUrl) : startCamera(video),
       ]).then(([t, sg]) => [t, sg] as const);
       segmenter = seg;
       if (lens && !seg) controls.notify('Background cut-out unavailable: showing the whole frame.');
@@ -867,15 +948,22 @@ async function boot(): Promise<void> {
       tracking = true;
       controls.show();
       start.hide();
+      if (flagFromSearch(window.location.search, 'runway') === true) startRunway();
     } catch (err) {
       console.error(err);
       if (err instanceof CameraFailure) {
-        start.showMessage(err.kind === 'denied' ? DENIED_MESSAGE : UNAVAILABLE_MESSAGE);
+        start.showMessage(videoUrl ? VIDEO_FAILED_MESSAGE : err.kind === 'denied' ? DENIED_MESSAGE : UNAVAILABLE_MESSAGE);
       } else {
         start.showMessage('Tracking unavailable. The doodle will keep idling.');
       }
       start.reset();
     }
+  };
+  start.onStart(() => void begin());
+  start.onVideoFile((file) => {
+    if (videoUrl?.startsWith('blob:')) URL.revokeObjectURL(videoUrl);
+    videoUrl = URL.createObjectURL(file);
+    void begin();
   });
 }
 

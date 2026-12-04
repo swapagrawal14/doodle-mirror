@@ -1,6 +1,8 @@
 export interface StartScreen {
   /** Resolves when the user presses "Start mirror". */
   onStart(handler: () => void): void;
+  /** Called with the video file the user picked instead of using the camera. */
+  onVideoFile(handler: (file: File) => void): void;
   showLoading(): void;
   showMessage(text: string): void;
   /** Re-enables the button after a failure. */
@@ -17,19 +19,33 @@ export function createStartScreen(parent: HTMLElement): StartScreen {
     <p class="tagline">Strike a pose, mortal.</p>
     <p class="privacy">Everything stays on your device.</p>
     <button type="button" class="start-button" aria-label="Start mirror">Start mirror</button>
+    <button type="button" class="chip start-file" aria-label="Use a video file instead of the camera">Use a video file</button>
+    <input type="file" class="start-file-input" accept="video/*" hidden />
     <p class="start-status" role="status" aria-live="polite"></p>
   `;
   const button = root.querySelector<HTMLButtonElement>('.start-button');
   const status = root.querySelector<HTMLElement>('.start-status');
   if (!button || !status) throw new Error('start screen markup is broken');
+  const fileButton = root.querySelector<HTMLButtonElement>('.start-file');
+  const fileInput = root.querySelector<HTMLInputElement>('.start-file-input');
+  if (!fileButton || !fileInput) throw new Error('start screen markup is broken');
+  fileButton.addEventListener('click', () => fileInput.click());
   parent.appendChild(root);
 
   return {
     onStart(handler) {
       button.addEventListener('click', handler);
     },
+    onVideoFile(handler) {
+      fileInput.addEventListener('change', () => {
+        const file = fileInput.files?.[0];
+        fileInput.value = '';
+        if (file) handler(file);
+      });
+    },
     showLoading() {
       button.disabled = true;
+      fileButton.disabled = true;
       status.className = 'start-status loading';
       status.textContent = 'Summoning your doodle twin...';
     },
@@ -39,6 +55,7 @@ export function createStartScreen(parent: HTMLElement): StartScreen {
     },
     reset() {
       button.disabled = false;
+      fileButton.disabled = false;
     },
     hide() {
       root.remove();

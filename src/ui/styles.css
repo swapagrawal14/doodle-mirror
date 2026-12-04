@@ -311,3 +311,64 @@ body {
 .booth-countdown[hidden] {
   display: none;
 }
+
+/* Judge modes: runway title card and first-run onboarding. */
+.runway-card {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 18%;
+  z-index: 11;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 2px 12px rgba(13, 7, 20, 0.9);
+}
+
+.runway-title {
+  margin: 0;
+  color: var(--yellow);
+  font-size: clamp(1.8rem, 7vw, 3.4rem);
+}
+
+.runway-counter,
+.runway-tagline {
+  margin: 0.2rem 0;
+  color: var(--pink);
+}
+
+.onboarding {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(13, 7, 20, 0.85);
+}
+
+.onboarding-card {
+  max-width: 24rem;
+  padding: 1.25rem;
+  text-align: center;
+  border: 3px solid var(--yellow);
+  border-radius: 16px;
+  background: #1a0f26;
+}
+
+.onboarding-card h2 {
+  margin: 0.25rem 0;
+  color: var(--yellow);
+}
+
+.onboarding-step {
+  margin: 0;
+  opacity: 0.8;
+}
+
+.onboarding-actions {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}

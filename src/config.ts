@@ -360,6 +360,16 @@ export const CONFIG = {
   VOICE_TABLE_SIZE: 2048,
   /** Master gain of the sound effects. */
   SFX_GAIN: 0.35,
+
+  // Judge friendly modes (.kiro/specs/judge-modes)
+  /** Runway mode: total length of the auto show in seconds. Every costume gets an equal slot. */
+  RUNWAY_TOTAL_S: 30,
+  /** Runway: seconds the title card stays up at the start of each costume slot (capped to the slot). */
+  RUNWAY_CARD_S: 2.4,
+  /** Runway: title card fade in and fade out time in seconds. */
+  RUNWAY_CARD_FADE_S: 0.4,
+  /** Video file source: longest ?src= value accepted, in characters. */
+  SRC_MAX_LENGTH: 512,
 } as const;
 
 export type Config = typeof CONFIG;

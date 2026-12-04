@@ -25,6 +25,24 @@ export async function startCamera(video: HTMLVideoElement): Promise<void> {
   await video.play();
 }
 
+/**
+ * Plays a local video (an object URL from the file picker, or a same-origin URL already checked by resolveSrcParam) in
+ * place of the camera. It feeds the same tracker, segmenter and lens, and is mirrored by exactly the same code as the
+ * camera (the lens and the tracker do the mirroring, not the element), so there is no separate flip decision.
+ */
+export async function startVideoFile(video: HTMLVideoElement, url: string): Promise<void> {
+  video.srcObject = null;
+  video.muted = true;
+  video.loop = true;
+  video.playsInline = true;
+  video.src = url;
+  try {
+    await video.play();
+  } catch {
+    throw new CameraFailure('unavailable');
+  }
+}
+
 type FrameCallback = (nowMs: number) => void;
 
 /** Calls cb for every new video frame (requestVideoFrameCallback, else requestAnimationFrame). */
