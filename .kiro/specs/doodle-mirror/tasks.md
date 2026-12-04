@@ -11,7 +11,7 @@ Scope cuts for the deadline are listed at the bottom; do not build them unless e
   - `easeOutBack`, `easeInOutCubic`, `smoothstep`, `lerp`, EMA, seeded PRNG with tests
   - _Requirements: 4.1, 4.2, 5.2, 6.1, 7.2, 12.1, 12.2, 14.1_
 
-- [ ] 2. Models, tracker and start screen
+- [x] 2. Models, tracker and start screen
   - `scripts/fetch-models.mjs` downloads face/hand/pose (lite) landmarkers + tasks-vision WASM into `public/` (gitignored)
   - `src/tracking/tracker.ts`: three landmarkers, GPU then CPU fallback, `VIDEO` mode, hands every 2nd frame, mirrored x, reused result object
   - Start screen: idle character, privacy line, "Start mirror"; camera only on click; denied/unavailable message; loading indicator

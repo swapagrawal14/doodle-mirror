@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { easeInOutCubic, easeOutBack } from '../src/util/easing';
-import { clamp, createPrng, ema, lerp, smoothstep } from '../src/util/math';
+import { easeInOutCubic, easeOutBack } from '../../src/util/easing';
+import { clamp, createPrng, ema, lerp, smoothstep } from '../../src/util/math';
 
 describe('easing', () => {
   it('easeOutBack hits endpoints and overshoots', () => {

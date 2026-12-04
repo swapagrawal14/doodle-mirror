@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { manifestFiles, validateManifest, type Manifest } from '../src/assets/manifest';
+import { manifestFiles, validateManifest, type Manifest } from '../../src/assets/manifest';
 
-const root = resolve(import.meta.dirname, '..');
+const root = resolve(import.meta.dirname, '../..');
 const raw = (): unknown => JSON.parse(readFileSync(resolve(root, 'assets/manifest.json'), 'utf8'));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const clone = (): any => structuredClone(raw());
