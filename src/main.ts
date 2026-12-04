@@ -39,6 +39,12 @@ import { DEFAULT_PAINT, clampOpacity, paintFile, parsePaintParam, type PaintId }
 import { AirPen } from './air/pen';
 import { drawAirDoodle } from './render/air-doodle';
 import { persistFlag, resolveFlag } from './util/flags';
+import { createBoothControls } from './ui/booth-controls';
+import { IDLE, cancel as boothCancel, countdownValue, isBusy, shotTaken, startSession, tick as boothTick, type BoothMode, type BoothOptions, type BoothState } from './booth/session';
+import { frameLayout, stripLayout } from './booth/layout';
+import { boothFilename } from './booth/filename';
+import { isShareAbort, shareMethod } from './booth/share';
+import { canvasToPng, composeBooth } from './render/booth-frame';
 import { Recorder, pickRecordSource, type AppMode } from './record/recorder';
 import { computeLayout } from './render/layout';
 import { createStartScreen } from './ui/start-screen';
@@ -333,6 +339,112 @@ async function boot(): Promise<void> {
     );
     if (fxOn) ensureFx();
   }
+  // Photo booth: off unless ?booth=1 or the stored toggle says so. Lens mode only. The countdown is a DOM overlay, so it is not in the photo.
+  const boothOpts: BoothOptions = {
+    countdownS: CONFIG.BOOTH_COUNTDOWN_S,
+    burstCountdownS: CONFIG.BOOTH_BURST_COUNTDOWN_S,
+    burstShots: CONFIG.BOOTH_BURST_SHOTS,
+  };
+  let boothOn = lens !== null && resolveFlag('booth', window.location.search, airStorage, false);
+  let boothState: BoothState = IDLE;
+  let boothShots: HTMLCanvasElement[] = [];
+  let boothResult: { file: File; url: string } | null = null;
+  const costumeLabel = (): string =>
+    manifest.skins[activeSkin as SkinId]?.label ?? EXTRA_COSTUMES.find((c) => c.id === activeSkin)?.label ?? 'Doodle';
+  const booth = lens
+    ? createBoothControls(
+        controls.element,
+        app,
+        {
+          onToggle: (on) => {
+            boothOn = on;
+            persistFlag('booth', on, airStorage);
+            if (!on) endBooth();
+          },
+          onShutter: (mode) => startBooth(mode),
+          onCancel: () => {
+            endBooth();
+            controls.notify('Photo cancelled.');
+          },
+          onSave: () => {
+            if (!boothResult) return;
+            const a = document.createElement('a');
+            a.href = boothResult.url;
+            a.download = boothResult.file.name;
+            a.click();
+          },
+          onShare: () => {
+            const r = boothResult;
+            if (!r) return;
+            navigator
+              .share({ files: [r.file], title: CONFIG.BOOTH_CAPTION })
+              .catch((err: unknown) => {
+                if (!isShareAbort(err)) controls.notify('Sharing failed. Use Save photo instead.');
+              });
+          },
+        },
+        boothOn,
+      )
+    : null;
+  function endBooth(): void {
+    boothState = boothCancel();
+    boothShots = [];
+    booth?.setCountdown(0);
+    booth?.setBusy(false);
+  }
+  function startBooth(mode: BoothMode): void {
+    if (!lensActive() || !tracking || isBusy(boothState)) return;
+    if (recorder.recording) {
+      controls.notify('Stop recording before taking a photo.');
+      return;
+    }
+    if (boothResult) URL.revokeObjectURL(boothResult.url);
+    boothResult = null;
+    booth?.hideResult();
+    boothShots = [];
+    boothState = startSession(mode, performance.now(), boothOpts);
+    booth?.setBusy(true);
+    controls.notify('');
+  }
+  /** Runs after drawLens in the same task, so lensOut holds the finished frame (strokes and fx included). */
+  const stepBooth = (now: number): void => {
+    if (!isBusy(boothState)) return;
+    boothState = boothTick(boothState, now);
+    booth?.setCountdown(countdownValue(boothState, now));
+    if (boothState.phase !== 'capture') return;
+    const snap = document.createElement('canvas');
+    snap.width = lensOut.width;
+    snap.height = lensOut.height;
+    snap.getContext('2d')?.drawImage(lensOut, 0, 0);
+    boothShots.push(snap);
+    const mode = boothState.mode;
+    const step = shotTaken(boothState, now, boothOpts);
+    boothState = step.state;
+    if (!step.finished) return;
+    const shots = boothShots;
+    const name = costumeLabel();
+    endBooth();
+    const layout =
+      mode === 'burst'
+        ? stripLayout(snap.width, snap.height, shots.length, {
+            photoWidth: CONFIG.BOOTH_STRIP_PHOTO_WIDTH,
+            borderFraction: CONFIG.BOOTH_BORDER_FRACTION,
+            gapFraction: CONFIG.BOOTH_STRIP_GAP_FRACTION,
+            captionFraction: CONFIG.BOOTH_STRIP_CAPTION_FRACTION,
+          })
+        : frameLayout(snap.width, snap.height, { borderFraction: CONFIG.BOOTH_BORDER_FRACTION, captionFraction: CONFIG.BOOTH_CAPTION_FRACTION });
+    canvasToPng(composeBooth(layout, shots, CONFIG.BOOTH_CAPTION, name))
+      .then((blob) => {
+        const file = new File([blob], boothFilename(mode === 'burst' ? 'strip' : 'photo', name, new Date()), { type: 'image/png' });
+        boothResult = { file, url: URL.createObjectURL(file) };
+        booth?.showResult({ canShare: shareMethod(navigator, file) === 'share', filename: file.name });
+        controls.notify('Photo ready.');
+      })
+      .catch((err: unknown) => {
+        console.warn(err);
+        controls.notify('Could not make the photo.');
+      });
+  };
   /** Costumes the wave cycles through: the three core ones, plus the extras while they are on. */
   const waveOrder = (): CostumeId[] => ['default', 'vampire', 'ghost', ...(extrasOn ? EXTRA_COSTUMES.map((c) => c.id) : [])];
   const setMode = (next: AppMode): void => {
@@ -625,12 +737,14 @@ async function boot(): Promise<void> {
       // A gap longer than 250 ms is a hidden tab or a stall, not a load figure.
       renderMs = lastRafMs > 0 && now - lastRafMs < 250 ? now - lastRafMs : 0;
       lastRafMs = now;
+      if (boothOn) stepBooth(now);
       showCanvas(true);
       requestAnimationFrame(render);
       return;
     }
     lastRafMs = 0;
     renderMs = 0;
+    if (isBusy(boothState)) endBooth();
     showCanvas(false);
     if (!rigActive() && !tracking) character.setFace(eyes.update(null, now), 'M', false);
     const { ctx } = stage;

@@ -323,6 +323,24 @@ export const CONFIG = {
   FX_BOUNCE_KICK: 3.2,
   FX_BOUNCE_MAX: 0.35,
 
+  // Photo booth (src/booth). Off by default: ?booth=1 or the Photo booth button.
+  /** Countdown seconds before the first shot. */
+  BOOTH_COUNTDOWN_S: 3,
+  /** Countdown seconds before each later shot of a burst. */
+  BOOTH_BURST_COUNTDOWN_S: 1,
+  /** Shots in a burst strip. */
+  BOOTH_BURST_SHOTS: 4,
+  /** Frame border thickness as a fraction of the photo width. */
+  BOOTH_BORDER_FRACTION: 0.045,
+  /** Caption band height as a fraction of the photo width (single frame). */
+  BOOTH_CAPTION_FRACTION: 0.2,
+  /** Burst strip: width of each photo in px, gap between photos as a fraction of that width, and the caption band height as a fraction of it. */
+  BOOTH_STRIP_PHOTO_WIDTH: 480,
+  BOOTH_STRIP_GAP_FRACTION: 0.04,
+  BOOTH_STRIP_CAPTION_FRACTION: 0.4,
+  /** Caption printed on every photo. The separator is a middle dot, not a dash. */
+  BOOTH_CAPTION: 'Doodle Mirror \u00b7 Kiroween 2026',
+
   // Extra costumes (lens/costumes.ts, assets/lens/lens.json). Off by default: ?costumes=1 or the More costumes button.
   // The five pieces are lens only; the puppet shows the default skin for them.
 } as const;

@@ -287,3 +287,27 @@ body {
   gap: 6px;
   font-size: 0.8rem;
 }
+
+/* Photo booth: the countdown is a DOM overlay so it is never part of the captured photo. */
+.booth-group {
+  flex-wrap: wrap;
+}
+
+.booth-countdown {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font-size: min(40vh, 40vw);
+  font-weight: 900;
+  color: var(--yellow);
+  -webkit-text-stroke: 4px var(--ink);
+  text-shadow: 0 0 24px var(--pink);
+  z-index: 5;
+}
+
+.booth-countdown[hidden] {
+  display: none;
+}
