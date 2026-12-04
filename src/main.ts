@@ -1,5 +1,7 @@
 import './ui/styles.css';
 import { loadManifest } from './assets/manifest';
+import { EyeTracker } from './face/eyes';
+import { VisemeTracker } from './face/visemes';
 import { createScores, scorePoses } from './pose/classifier';
 import { Hysteresis } from './pose/hysteresis';
 import { AssetStore } from './render/asset-store';
@@ -26,7 +28,12 @@ async function boot(): Promise<void> {
   const stage = createStage(app);
   const character = new Character(manifest, skin);
 
+  const eyes = new EyeTracker();
+  const visemes = new VisemeTracker();
+  let tracking = false;
+
   const render = (now: number): void => {
+    if (!tracking) character.setFace(eyes.update(null, now), 'smile', false);
     const { ctx } = stage;
     ctx.fillStyle = '#0d0714';
     ctx.fillRect(0, 0, stage.width, stage.height);
@@ -55,7 +62,14 @@ async function boot(): Promise<void> {
         const features = extractor.compute(result, aspect);
         const { pose, changed } = hysteresis.update(features.valid ? scorePoses(features, scores) : null);
         if (changed) character.setPose(pose, performance.now());
+        const face = result.hasFace ? result.face : null;
+        character.setFace(
+          eyes.update(face, now, aspect),
+          visemes.update(face ? face.blendshapes : null),
+          face !== null,
+        );
       });
+      tracking = true;
       start.hide();
     } catch (err) {
       console.error(err);

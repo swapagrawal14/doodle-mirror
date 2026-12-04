@@ -1,10 +1,17 @@
 import { CONFIG, type TransitionMode } from '../config';
-import type { Manifest, PoseId } from '../assets/manifest';
+import type { EyeState, Manifest, PoseId, Rect, Viseme } from '../assets/manifest';
 import { computeLayout, type CharacterLayout } from './layout';
 import type { SkinAssets } from './asset-store';
 import { createTransitionSample, sampleTransition, type TransitionSample } from './transition';
 
 const TWO_PI = Math.PI * 2;
+
+export interface FaceState {
+  eyes: EyeState;
+  mouth: Viseme;
+  /** 0 = face not tracked (neutral smile), 1 = fully live. Eases in between. */
+  live: number;
+}
 
 /**
  * Draws one complete pre-drawn pose at a time. Only whole-drawing transforms are used
@@ -21,6 +28,9 @@ export class Character {
   private target: PoseId = 'idle';
   private transitionStart = -Infinity;
   private readonly sample: TransitionSample = createTransitionSample();
+  private readonly face: FaceState = { eyes: 'open', mouth: 'smile', live: 0 };
+  private liveTarget = 0;
+  private lastDrawMs = -1;
 
   constructor(
     private readonly manifest: Manifest,
@@ -42,6 +52,13 @@ export class Character {
     this.skin = skin;
   }
 
+  /** Sets the live face. `tracked` false fades the mouth to a neutral smile and keeps auto-blink eyes. */
+  setFace(eyes: EyeState, mouth: Viseme, tracked: boolean): void {
+    this.face.eyes = eyes;
+    this.face.mouth = mouth;
+    this.liveTarget = tracked ? 1 : 0;
+  }
+
   /** Starts a transition to a new pose. */
   setPose(pose: PoseId, nowMs: number): void {
     if (pose === this.target) return;
@@ -51,6 +68,10 @@ export class Character {
   }
 
   draw(ctx: CanvasRenderingContext2D, nowMs: number): void {
+    const dt = this.lastDrawMs < 0 ? 0 : nowMs - this.lastDrawMs;
+    this.lastDrawMs = nowMs;
+    const step = dt / CONFIG.FACE_FADE_MS;
+    this.face.live += Math.max(-step, Math.min(step, this.liveTarget - this.face.live));
     const s = sampleTransition(this.mode, nowMs - this.transitionStart, this.sample);
     const t = nowMs / 1000;
     const m = this.motionScale;
@@ -80,6 +101,39 @@ export class Character {
     ctx.translate(centreX + sway, floorLineY + bobY);
     ctx.scale(scale * sx, scale * sy * breath);
     ctx.drawImage(this.skin.poses[pose], -c.w / 2, -c.floorY);
+    this.drawFace(ctx, pose);
     ctx.restore();
+  }
+
+  /** Face patches in pose-image coordinates under the same transform as the pose. */
+  private drawFace(ctx: CanvasRenderingContext2D, pose: PoseId): void {
+    const skin = this.manifest.skins[this.skin.id];
+    const entry = skin.poses[pose];
+    const mode = entry.face;
+    if (mode === 'none') return;
+    const k = entry.head.size / skin.face.refSize;
+    const patch = (img: ImageBitmap, r: Rect): void => {
+      const c = this.manifest.canvas;
+      ctx.drawImage(
+        img,
+        entry.head.x + r.x * k - c.w / 2,
+        entry.head.y + r.y * k - c.floorY,
+        r.w * k,
+        r.h * k,
+      );
+    };
+    if (mode === 'full' || mode === 'eyes-only') {
+      patch(this.skin.eyes[this.face.eyes], skin.face.eyes[this.face.eyes].rect);
+    }
+    if (mode === 'full' || mode === 'mouth-only') {
+      const live = this.face.live;
+      if (live < 1) patch(this.skin.mouths.smile, skin.face.mouths.smile.rect);
+      if (live > 0) {
+        const prev = ctx.globalAlpha;
+        ctx.globalAlpha = prev * live;
+        patch(this.skin.mouths[this.face.mouth], skin.face.mouths[this.face.mouth].rect);
+        ctx.globalAlpha = prev;
+      }
+    }
   }
 }

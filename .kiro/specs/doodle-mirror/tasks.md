@@ -29,7 +29,7 @@ Scope cuts for the deadline are listed at the bottom; do not build them unless e
   - Transition `cut` default (anticipation squash → cut → eased warp); `crossfade` kept as a config option only
   - _Requirements: 5.1, 5.2, 5.3, 5.4, 8.3, 12.1_
 
-- [ ] 5. Eyes and lip-sync
+- [x] 5. Eyes and lip-sync
   - `face/eyes.ts` EAR + smoothing + fallbacks; `face/visemes.ts` blendshape mapping, 2-frame hold; draw patches at the head anchor; tests for both mappings
   - Check the mouth patch covers the drawn mouth on every pose and skin (adjust manifest rects if not)
   - _Requirements: 6.1, 6.2, 6.3, 7.1, 7.2, 7.4_
