@@ -16,6 +16,7 @@ Stand in front of your webcam. In **Doodle Lens** (the default) your own camera 
 - **Face paint** (`.kiro/specs/face-paint/`): Paint a texture onto the tracked face in Doodle Lens mode, under the costume accessories and over the doodle shader.
 - **Judge friendly modes** (`.kiro/specs/judge-modes/`): Runway mode. A 30 second auto show cycles every costume (default, vampire, ghost, witch, pumpkin, skeleton, mummy, devil) in equal slots.
 - **Kiro showcase** (`.kiro/specs/kiro-showcase/`): Show how the app was built with Kiro: hooks, checks, a generated README feature list and an honest usage log.
+- **Lens quality** (`.kiro/specs/lens-quality/`): Doodle Lens looks like a bold cartoon filter and runs smoothly on a mid-range Android phone in Chrome.
 - **Monster voice and sound fx** (`.kiro/specs/monster-voice/`): Voices. Recordings can use Off, Vampire (pitch down, slight reverb), Ghost (pitch up, echo) or Monster (deep, distortion).
 - **Photo booth** (`.kiro/specs/photo-booth/`): A framed photo of the Doodle Lens output.
 - **Polish and robustness** (`.kiro/specs/polish/`): PWA. The app has a web manifest (name, theme colours, 192, 512 and maskable icons) and a service worker so it opens offline after one visit.
