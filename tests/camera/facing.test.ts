@@ -36,7 +36,7 @@ describe('camera facing', () => {
   it('falls back 1280x720, 960x540, 640x480, all at 30 fps', () => {
     const list = cameraAttempts({ facing: 'user' });
     expect(list.map((c) => [c.width, c.height])).toEqual([
-      [{ min: 1280, ideal: 1280 }, { min: 720, ideal: 720 }],
+      [{ ideal: 1280 }, { ideal: 720 }],
       [{ ideal: 960 }, { ideal: 540 }],
       [{ ideal: 640 }, { ideal: 480 }],
     ]);

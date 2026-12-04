@@ -104,6 +104,13 @@ export class Segmenter {
     return updated;
   }
 
+  /** Forgets the last mask (width 0), so nothing clips against data that is no longer refreshed. */
+  clear(): void {
+    this.width = 0;
+    this.height = 0;
+    this.version++;
+  }
+
   close(): void {
     this.seg.close();
   }

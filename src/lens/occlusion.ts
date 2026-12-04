@@ -4,6 +4,7 @@
 // rim below the brim line, which wraps behind the forehead) and a front crown. Clip stickers (horns and the like) sit
 // on the head sides: the one on the far side of a turned head goes entirely behind it.
 import { CONFIG } from '../config';
+import type { Landmark } from '../tracking/types';
 import type { AccessoryKind } from './accessories';
 
 export type Layer = 'front' | 'back';
@@ -83,4 +84,49 @@ export function brimSide(x: number, y: number, px: number, py: number, rotation:
   const dx = -Math.sin(rotation);
   const dy = Math.cos(rotation);
   return (x - px) * dx + (y - py) * dy + up;
+}
+
+export interface Cranium {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  /** Roll of the head in radians (clockwise on screen). */
+  rotation: number;
+}
+
+export function createCranium(): Cranium {
+  return { cx: 0, cy: 0, rx: 0, ry: 0, rotation: 0 };
+}
+
+/**
+ * Head proxy for the occluder: an ellipse behind and above the face oval that stands for the skull and hair. The face
+ * mesh only covers the face, so a hat band behind the head would still show over the hair without it. Placed from the
+ * cheek landmarks (234, 454) and the forehead point (10), in canvas pixels. Returns false without usable landmarks.
+ * Allocation free.
+ */
+export function craniumEllipse(lm: readonly Landmark[], w: number, h: number, out: Cranium): boolean {
+  if (lm.length < 455) return false;
+  const ax = (lm[454].x - lm[234].x) * w;
+  const ay = (lm[454].y - lm[234].y) * h;
+  const width = Math.hypot(ax, ay);
+  if (!(width > 1e-6)) return false;
+  const ux = ax / width;
+  const uy = ay / width;
+  // Up axis: perpendicular to the cheek line, toward the forehead.
+  let vx = uy;
+  let vy = -ux;
+  const mx = ((lm[234].x + lm[454].x) / 2) * w;
+  const my = ((lm[234].y + lm[454].y) / 2) * h;
+  if ((lm[10].x * w - mx) * vx + (lm[10].y * h - my) * vy < 0) {
+    vx = -vx;
+    vy = -vy;
+  }
+  const rise = CONFIG.OCCLUDE_CRANIUM_RISE * width;
+  out.cx = mx + vx * rise;
+  out.cy = my + vy * rise;
+  out.rx = CONFIG.OCCLUDE_CRANIUM_RX * width;
+  out.ry = CONFIG.OCCLUDE_CRANIUM_RY * width;
+  out.rotation = Math.atan2(uy, ux);
+  return true;
 }

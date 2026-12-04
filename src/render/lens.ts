@@ -3,7 +3,7 @@ import { faceRegions } from '../lens/face-regions';
 import { landmarksToClip, meshUvs, paintTriangles, FACE_VERTEX_COUNT } from '../lens/face-mesh';
 import type { Landmark } from '../tracking/types';
 import { LutFader } from '../lens/color-lut';
-import { GLSL_VIDEO_U, coverUv, defaultLensParams, featherHalfWidth, inkWidthCanvasPx, maskHalf, passSize, REGION_FLOATS, wobbleFrame, wobbleSeed, type LensParams } from './lens-math';
+import { GLSL_VIDEO_U, coverUv, defaultLensParams, featherHalfWidth, inkWidthCanvasPx, maskHalf, needsBasePass, passSize, REGION_FLOATS, wobbleFrame, wobbleSeed, type LensParams } from './lens-math';
 
 /**
  * Which layer `render` draws.
@@ -87,6 +87,7 @@ uniform sampler2D u_mask;
 uniform sampler2D u_bg;
 uniform sampler2D u_video; // raw camera frame, kept untouched inside the eyes and mouth
 uniform vec4 u_reg[14]; // face regions: eye R, eye L, mouth, face oval, brow R, brow L, outer lips (see REGION_* in lens-math.ts)
+uniform float u_bloom; // 0 skips the bloom taps (low power)
 uniform float u_clean; // 1 = Clean look: real camera pixels, no bands, no ink
 uniform vec3 u_lutLift;
 uniform vec3 u_lutGamma;
@@ -223,6 +224,7 @@ vec3 cleanColour(vec2 uv) {
   vec2 r = vec2(${glf(C.CLEAN_BLOOM_RADIUS_PX)}) * u_pxScale / u_size;
   float b = 0.0;
   for (int i = 0; i < 8; i++) {
+    if (u_bloom < 0.5) break;
     float ang = float(i) * 0.7853982;
     b += max(0.0, dot(camAt(uv + vec2(cos(ang), sin(ang)) * r), LUMA_W) - ${glf(C.CLEAN_BLOOM_THRESHOLD)}) / ${glf(1 - C.CLEAN_BLOOM_THRESHOLD)};
   }
@@ -242,7 +244,9 @@ void main() {
   if (u_clean > 0.5) {
     vec3 cc = cleanColour(v_uv);
     if (u_layer == 2) { o = vec4(cc * a, a); return; } // premultiplied
-    o = vec4(mix(bg, cc, a), 1.0);
+    // Layer 0 is always the real room in Clean. The mask only clips body items (layer 2), so the picture does not
+    // change with whether the costume happens to need the segmenter.
+    o = vec4(cc, 1.0);
     return;
   }
 
@@ -425,6 +429,8 @@ export class LensRenderer {
   private prepared = false;
   /** Backing pixels per css pixel of the canvas, set by the caller with setOutputSize (ink widths scale with it). */
   pxScale = 1;
+  /** Clean look bloom taps. Off in low power mode. */
+  bloom = true;
   /** True once setOutputSize ran. */
   private sizeSet = false;
   private paintGl: PaintGl | null = null;
@@ -530,6 +536,11 @@ export class LensRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.videoTex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    // Clean reads the bilateral base only inside the face oval, so with no face the pass is skipped.
+    if (!needsBasePass(this.params.clean > 0.5, this.hasFace)) {
+      this.prepared = true;
+      return;
+    }
 
     gl.bindVertexArray(this.vao);
     gl.disable(gl.BLEND);
@@ -587,6 +598,7 @@ export class LensRenderer {
     gl.uniform1f(c.u.u_feather, maskHalf(featherHalfWidth(p.featherPx, h, this.maskH)));
     gl.uniform4fv(c.u.u_reg, this.regions);
     gl.uniform1f(c.u.u_clean, p.clean > 0.5 ? 1 : 0);
+    gl.uniform1f(c.u.u_bloom, this.bloom ? 1 : 0);
     gl.uniform1f(c.u.u_pxScale, this.pxScale);
     this.lut.update(nowMs, this.lutNow);
     gl.uniform3fv(c.u.u_lutLift, this.lutNow.lift);
@@ -730,7 +742,7 @@ export class LensRenderer {
     this.composeP = this.link(COMPOSE_FRAG, [
       'u_base', 'u_mask', 'u_bg', 'u_bgFit', 'u_size', 'u_bands', 'u_tones', 'u_saturation', 'u_inkStrength',
       'u_inkRadius', 'u_wobbleAmp', 'u_wobbleSeed', 'u_skinWarm', 'u_feather', 'u_hasMask', 'u_hasBg', 'u_layer', 'u_mirror',
-      'u_video', 'u_reg', 'u_hasFace', 'u_clean', 'u_pxScale', 'u_lutLift', 'u_lutGamma', 'u_lutGain',
+      'u_video', 'u_reg', 'u_hasFace', 'u_clean', 'u_bloom', 'u_pxScale', 'u_lutLift', 'u_lutGamma', 'u_lutGain',
     ]);
     this.paperP = this.link(PAPER_FRAG, ['u_size', 'u_grain', 'u_vignette', 'u_cell', 'u_fibre']);
     // One oversized triangle covers the screen.

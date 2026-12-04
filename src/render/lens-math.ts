@@ -411,3 +411,8 @@ export function bloomAmount(tapLumas: ArrayLike<number>, threshold: number = CON
   for (let i = 0; i < tapLumas.length; i++) sum += Math.max(0, tapLumas[i] - threshold) / (1 - threshold);
   return (sum / tapLumas.length) * strength;
 }
+
+/** The bilateral base pass is needed unless the Clean look has no face: Clean reads the base only inside the face oval. */
+export function needsBasePass(clean: boolean, hasFace: boolean): boolean {
+  return !clean || hasFace;
+}

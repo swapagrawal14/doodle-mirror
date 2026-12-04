@@ -5,6 +5,7 @@ import { INNER_LIPS_HOLE, LEFT_EYE_HOLE, RIGHT_EYE_HOLE } from '../../src/lens/f
 import type { Landmark } from '../../src/tracking/types';
 import {
   REGION_FLOATS,
+  needsBasePass,
   faceSmoothScale,
   preserveWeight,
   smoothingScale,
@@ -377,5 +378,14 @@ describe('eye and mouth preserve', () => {
 
   it('refuses a short landmark list', () => {
     expect(faceRegions([], W, H, new Float32Array(REGION_FLOATS))).toBe(false);
+  });
+});
+
+describe('needsBasePass', () => {
+  it('is skipped only in Clean without a face', () => {
+    expect(needsBasePass(true, false)).toBe(false);
+    expect(needsBasePass(true, true)).toBe(true);
+    expect(needsBasePass(false, false)).toBe(true);
+    expect(needsBasePass(false, true)).toBe(true);
   });
 });

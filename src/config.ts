@@ -377,6 +377,10 @@ export const CONFIG = {
   OCCLUDE_FAR_YAW: (35 * Math.PI) / 180,
   /** The hat back band starts this many hat widths above the anchor, so the rim inside the head outline is covered. */
   OCCLUDE_BAND_RISE: 0.02,
+  /** Head proxy behind the face oval (hair, skull): ellipse centre rise above the cheek line, and radii, in face widths. */
+  OCCLUDE_CRANIUM_RISE: 0.2,
+  OCCLUDE_CRANIUM_RX: 0.62,
+  OCCLUDE_CRANIUM_RY: 0.8,
   /** Landmark fallback: nose tip height between the eye line (0) and the chin (1) when the head is level. Not device tested. */
   HEAD_PITCH_NEUTRAL_T: 0.45,
   /** Landmark fallback: radians of pitch per unit of nose height change (fraction of eye line to chin). */

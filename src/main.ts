@@ -25,7 +25,7 @@ import { LensRenderer } from './render/lens';
 import { Costumes } from './render/costumes';
 import { AccessoryTracker, needsBodyAnchors, type AccessoryKind, type ItemState } from './lens/accessories';
 import { FACE_OVAL } from './lens/face-regions';
-import { createSteps, planDraw, type PlanOut, type Region } from './lens/occlusion';
+import { createCranium, createSteps, craniumEllipse, planDraw, type PlanOut, type Region } from './lens/occlusion';
 import { EXTRA_COSTUMES, costumePaint, extraItemIds, isExtraCostume, itemsForSkin, puppetSkinFor, type CostumeId } from './lens/costumes';
 import { createCostumeToggle } from './ui/costume-controls';
 import { Segmenter } from './tracking/segmenter';
@@ -149,6 +149,7 @@ async function boot(): Promise<void> {
   let lastRafMs = 0;
   /** Collar pass: the person layer is kept here so the face can be redrawn over the collar. */
   // Head occlusion: a copy of the picture before the accessories, put back over the pieces that sit behind the head.
+  const cranium = createCranium();
   const occLayer = document.createElement('canvas');
   const occCtx = occLayer.getContext('2d');
   if (!occCtx) throw new Error('Canvas 2D is not available in this browser');
@@ -315,7 +316,7 @@ async function boot(): Promise<void> {
     };
   }
   controls.setPuppet(mode === 'puppet', lens !== null);
-  // Look strength (low, medium, strong): ?look= wins, then the stored choice, default medium.
+  // Look strength (low, medium, strong): ?look= wins, then the stored choice, default clean.
   const lookStorage = ((): Storage | null => {
     try {
       return window.localStorage;
@@ -889,6 +890,7 @@ async function boot(): Promise<void> {
       lastVideoTime = video.currentTime;
       applyLensSize(l);
       l.passScale = segmenter && segmenter.interval === 2 ? CONFIG.LENS_SCALE_LOW : CONFIG.LENS_SCALE;
+      l.bloom = !(lowPowerOn && lowPower.active);
       l.prepare(video);
     }
     const w = l.canvas.width;
@@ -1060,6 +1062,15 @@ async function boot(): Promise<void> {
           lensCtx.clip();
           lensCtx.drawImage(occLayer, 0, 0);
           lensCtx.restore();
+          // The skull and hair behind the face oval hide the back band too (head proxy, see craniumEllipse).
+          if (craniumEllipse(lms, w, h, cranium)) {
+            lensCtx.save();
+            lensCtx.beginPath();
+            lensCtx.ellipse(cranium.cx, cranium.cy, cranium.rx, cranium.ry, cranium.rotation, 0, Math.PI * 2);
+            lensCtx.clip();
+            lensCtx.drawImage(occLayer, 0, 0);
+            lensCtx.restore();
+          }
         }
       }
     } else {
@@ -1376,6 +1387,7 @@ async function boot(): Promise<void> {
           maskSkipped = false;
         } else if (segmenter && !maskSkipped) {
           maskSkipped = true; // Clean without body items: drop the old mask once, the whole frame shows
+          segmenter.clear();
           lens?.setMask(null, 0, 0);
         }
         if (p.hand) {
