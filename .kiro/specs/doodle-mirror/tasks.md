@@ -34,7 +34,7 @@ Scope cuts for the deadline are listed at the bottom; do not build them unless e
   - Check the mouth patch covers the drawn mouth on every pose and skin (adjust manifest rects if not)
   - _Requirements: 6.1, 6.2, 6.3, 7.1, 7.2, 7.4_
 
-- [ ] 6. Costume skins and spooky background
+- [x] 6. Costume skins and spooky background
   - Skin chips + keys 1–3; swap pose pack + face patches keeping the current pose; fog "poof"; keep old skin until the new one is decoded
   - Background plate + parallax fog, bats, candle flicker, moon glow; seeded; reduced-motion support
   - _Requirements: 8.1, 8.2, 8.4, 9.1, 9.2, 9.3_

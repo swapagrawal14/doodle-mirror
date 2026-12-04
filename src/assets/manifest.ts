@@ -44,12 +44,25 @@ export interface SkinEntry {
     mouths: Record<Viseme, PatchEntry>;
   };
 }
+/** Glow position in background-plate px; r is the glow radius. */
+export interface GlowSpot {
+  x: number;
+  y: number;
+  r: number;
+}
+export interface BackgroundEntry {
+  file: string;
+  w: number;
+  h: number;
+  moon?: GlowSpot;
+  candles?: GlowSpot[];
+}
 export interface Manifest {
   version: 1;
   canvas: { w: number; h: number; floorY: number };
   poseIds: PoseId[];
   skins: Record<SkinId, SkinEntry>;
-  background: { file: string; w: number; h: number };
+  background: BackgroundEntry;
   notes?: string;
 }
 
@@ -165,6 +178,17 @@ export function validateManifest(m: unknown): ValidationResult {
   const bg = m.background;
   if (!isObj(bg) || typeof bg.file !== 'string' || !isNum(bg.w) || !isNum(bg.h)) {
     errors.push('background must have file, w and h');
+  } else {
+    const checkSpot = (v: unknown, path: string): void => {
+      if (!isObj(v) || !isNum(v.x) || !isNum(v.y) || !isNum(v.r) || v.r <= 0) {
+        errors.push(`${path} must have numeric x, y and r > 0`);
+      }
+    };
+    if (bg.moon !== undefined) checkSpot(bg.moon, 'background.moon');
+    if (bg.candles !== undefined) {
+      if (!Array.isArray(bg.candles)) errors.push('background.candles must be an array');
+      else bg.candles.forEach((c, i) => checkSpot(c, `background.candles[${i}]`));
+    }
   }
 
   if (errors.length > 0) return { ok: false, errors };

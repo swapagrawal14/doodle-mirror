@@ -1,15 +1,19 @@
 import './ui/styles.css';
-import { loadManifest } from './assets/manifest';
+import { loadManifest, type SkinId } from './assets/manifest';
 import { EyeTracker } from './face/eyes';
 import { VisemeTracker } from './face/visemes';
 import { createScores, scorePoses } from './pose/classifier';
 import { Hysteresis } from './pose/hysteresis';
 import { AssetStore } from './render/asset-store';
+import { Background } from './render/background';
 import { Character } from './render/character';
 import { createStage } from './render/stage';
 import { FeatureExtractor } from './tracking/features';
+import { CONFIG } from './config';
 import { Tracker } from './tracking/tracker';
 import { CameraFailure, onVideoFrames, startCamera } from './ui/camera';
+import { createControlBar } from './ui/controls';
+import { computeLayout } from './render/layout';
 import { createStartScreen } from './ui/start-screen';
 
 const MANIFEST_URL = '/assets/manifest.json';
@@ -27,6 +31,49 @@ async function boot(): Promise<void> {
   const skin = await assets.loadSkin('default');
   const stage = createStage(app);
   const character = new Character(manifest, skin);
+  const plate = await assets.loadBackground().catch((err: unknown) => {
+    console.warn('Background failed to load, using a plain backdrop', err);
+    return null;
+  });
+  const background = new Background(plate, manifest.background);
+
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const applyMotion = (): void => {
+    background.reduced = motionQuery.matches;
+    character.motionScale = motionQuery.matches ? CONFIG.REDUCED_MOTION_FACTOR : 1;
+  };
+  applyMotion();
+  motionQuery.addEventListener('change', applyMotion);
+
+  // Skin swap: keep the old skin until the new one is decoded; on failure fall back to default.
+  const layout = computeLayout(manifest.canvas);
+  let activeSkin: SkinId = 'default';
+  let swapToken = 0;
+  const controls = createControlBar(app, manifest, (id) => void selectSkin(id));
+  controls.setSkin(activeSkin);
+  const selectSkin = async (id: SkinId): Promise<void> => {
+    if (id === activeSkin) return;
+    const token = ++swapToken;
+    let target = id;
+    let next;
+    try {
+      next = await assets.loadSkin(id);
+    } catch (err) {
+      console.warn(`Skin "${id}" failed to load, falling back to default`, err);
+      target = 'default';
+      next = await assets.loadSkin('default');
+    }
+    if (token !== swapToken || target === activeSkin) {
+      controls.setSkin(activeSkin);
+      return;
+    }
+    character.setSkin(next);
+    activeSkin = target;
+    controls.setSkin(target);
+    background.poof(layout.centreX, layout.floorLineY - (manifest.canvas.floorY * layout.scale) / 2, performance.now());
+  };
+  // Decode the other skins in the idle moment so swaps are instant.
+  for (const id of ['vampire', 'ghost'] as const) assets.loadSkin(id).catch(() => undefined);
 
   const eyes = new EyeTracker();
   const visemes = new VisemeTracker();
@@ -35,9 +82,9 @@ async function boot(): Promise<void> {
   const render = (now: number): void => {
     if (!tracking) character.setFace(eyes.update(null, now), 'smile', false);
     const { ctx } = stage;
-    ctx.fillStyle = '#0d0714';
-    ctx.fillRect(0, 0, stage.width, stage.height);
+    background.draw(ctx, now);
     character.draw(ctx, now);
+    background.drawPoof(ctx, now);
     requestAnimationFrame(render);
   };
   requestAnimationFrame(render);
@@ -70,6 +117,7 @@ async function boot(): Promise<void> {
         );
       });
       tracking = true;
+      controls.show();
       start.hide();
     } catch (err) {
       console.error(err);
