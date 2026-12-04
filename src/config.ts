@@ -509,6 +509,9 @@ export const CONFIG = {
   LOWPOWER_EMA: 0.1,
   /** Minimum frames between low power changes. */
   LOWPOWER_DWELL_FRAMES: 90,
+  /** Automatic switch on: fps under this for LOWPOWER_AUTO_HOLD_MS in a row (never at startup). */
+  LOWPOWER_AUTO_FPS: 15,
+  LOWPOWER_AUTO_HOLD_MS: 5000,
   /** Service worker cache name prefix. The build appends a content version, so old caches are deleted on activate. */
   SW_CACHE_PREFIX: 'doodle-mirror-',
   /** Fade duration of the skin swap poof when prefers-reduced-motion is set, ms (the normal fog burst is POOF_MS). */
