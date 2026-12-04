@@ -18,6 +18,7 @@ import { drawFaceInk } from './render/face-ink-draw';
 import { persistIntensity, presetFor, resolveIntensity } from './lens/intensity';
 import { createLookControl } from './ui/look-control';
 import { stepFade } from './util/fade';
+import { nextFrame, yieldToRender } from './util/yield';
 import { ResGovernor } from './render/res-governor';
 import { LensRenderer } from './render/lens';
 import { Costumes } from './render/costumes';
@@ -28,11 +29,13 @@ import { Segmenter } from './tracking/segmenter';
 import { addLensSliders } from './ui/lens-sliders';
 import { FeatureExtractor } from './tracking/features';
 import { CONFIG } from './config';
+import { DetectGate, createNeeds, trackerNeeds, type TrackerNeeds } from './tracking/schedule';
 import { Tracker } from './tracking/tracker';
 import type { TrackingResult } from './tracking/types';
 import { CameraFailure, listCameraIds, onVideoFrames, startCamera, startVideoFile } from './ui/camera';
 import { createControlBar } from './ui/controls';
 import { createDebugOverlay } from './ui/debug';
+import { createFpsBadge } from './ui/fps-badge';
 import { createAirControls } from './ui/air-controls';
 import { createFxToggle } from './ui/fx-controls';
 import { FxSprites } from './render/fx';
@@ -203,6 +206,7 @@ async function boot(): Promise<void> {
   video.setAttribute('aria-label', 'Your camera');
   app.appendChild(video);
   const debug = createDebugOverlay(app, stage.canvas);
+  const fpsBadge = createFpsBadge(app, flagFromSearch(window.location.search, 'debug') === true);
   const recorder = new Recorder(stage.canvas);
   let pipOn = false;
   const toggleRecord = async (): Promise<void> => {
@@ -905,6 +909,10 @@ async function boot(): Promise<void> {
       renderMs = lastRafMs > 0 && now - lastRafMs < 250 ? now - lastRafMs : 0;
       lastRafMs = now;
       resGovernor.update(renderMs);
+      if (fpsBadge) {
+        fpsBadge.renderTick(now);
+        fpsBadge.update(now, resGovernor.scale, lens.canvas.width, lens.canvas.height, activeTracker?.delegate ?? '-');
+      }
       if (lowPowerOn) {
         lowPowerControls?.setActive(lowPower.update(renderMs));
         if (segmenter) segmenter.forceHalf = lowPower.active;
@@ -1104,12 +1112,14 @@ async function boot(): Promise<void> {
   const begin = async (): Promise<void> => {
     start.showLoading();
     try {
-      const [tracker, seg, cam] = await Promise.all([
+      // Let the loading text paint before any heavy work, so the page never looks hung.
+      await nextFrame();
+      // Only the face model is created up front (with the camera, in parallel). Hand, pose and the segmenter load
+      // later, one per macrotask, so Start mirror never blocks the UI for the sum of all model loads.
+      const [tracker, cam] = await Promise.all([
         Tracker.create(),
-        lens ? Segmenter.create().catch((err: unknown) => (console.warn('Segmenter unavailable', err), null)) : Promise.resolve(null),
         videoUrl ? startVideoFile(video, videoUrl).then(() => null) : startCamera(video, { facing }),
       ]);
-      segmenter = seg;
       activeTracker = tracker;
       if (cam) {
         facing = cam.facing;
@@ -1118,21 +1128,66 @@ async function boot(): Promise<void> {
         void listCameraIds().then((ids) => cameraSwitch.setVisible(canSwitchCamera(ids.length, false)));
       }
       applyMirror();
-      if (lens && !seg) controls.notify('Background cut-out unavailable: showing the whole frame.');
+      if (lens) {
+        void yieldToRender()
+          .then(() => Segmenter.create())
+          .then((seg) => {
+            segmenter = seg;
+          })
+          .catch((err: unknown) => {
+            console.warn('Segmenter unavailable', err);
+            controls.notify('Background cut-out unavailable: showing the whole frame.');
+          });
+      }
+      const needs = createNeeds();
+      const detectGate = new DetectGate(CONFIG.TRACK_BUDGET_MS);
+      const currentNeeds = (): TrackerNeeds => {
+        let shoulderItems = false;
+        for (const s of accessories.states) if (s.kind === 'collar') shoulderItems = true;
+        return trackerNeeds({ mode: lens && lensActive() ? 'lens' : 'puppet', shoulderItems, airOn, waveOn: fxOn }, needs);
+      };
+      /** Lens detection: face first, then segmentation, hands and pose each in a later macrotask so a pending render can run. */
+      const detectLens = async (now: number, n: TrackerNeeds): Promise<void> => {
+        const { ts, plan: p } = tracker.beginFrame(now, n);
+        tracker.detectFace(video, ts);
+        aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
+        latest = tracker.result;
+        fpsBadge?.detectTick(now);
+        const later = p.hand || p.pose;
+        if (!later) trackVersion++;
+        debug.update({ result: tracker.result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
+        if (segmenter) {
+          await yieldToRender();
+          if (segmenter.update(video, now, renderMs) && lens) lens.setMask(segmenter.mask, segmenter.width, segmenter.height);
+        }
+        if (p.hand) {
+          await yieldToRender();
+          tracker.detectHand(video, ts);
+        } else if (!n.hand) tracker.clearHands();
+        if (p.pose) {
+          await yieldToRender();
+          tracker.detectPose(video, ts);
+        } else if (!n.pose) tracker.clearPose();
+        if (later) trackVersion++;
+      };
       onVideoFrames(video, (now) => {
         if (hiddenTab) return; // no tracking work while the tab is hidden
         if (video.readyState < 2) return; // no stream (a failed camera switch), nothing to detect
-        const result = tracker.detect(video, now);
+        const n = currentNeeds();
+        if ((n.hand && !tracker.hasHand) || (n.pose && !tracker.hasPose)) void tracker.ensure(n);
+        if (lens && lensActive()) {
+          if (!detectGate.tryBegin(now)) return; // previous pass still running or over budget: skip, never queue
+          const t0 = performance.now();
+          detectLens(now, n)
+            .catch((err: unknown) => console.error(err))
+            .finally(() => detectGate.end(t0, performance.now()));
+          return;
+        }
+        const result = tracker.detect(video, now, n);
         aspect = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
         latest = result;
         trackVersion++;
-        if (lens && lensActive()) {
-          if (segmenter) {
-            if (segmenter.update(video, now, renderMs)) lens.setMask(segmenter.mask, segmenter.width, segmenter.height);
-          }
-          debug.update({ result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
-          return;
-        }
+        fpsBadge?.detectTick(now);
         if (rig && rigActive()) {
           debug.update({ result, scores, pose: 'idle', ear: eyes.ear, viseme: mouth.patch, aspect, delegate: tracker.delegate });
           return;

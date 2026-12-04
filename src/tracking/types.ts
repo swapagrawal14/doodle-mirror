@@ -14,6 +14,9 @@ export interface HandResult {
 export interface FaceResult {
   landmarks: Landmark[]; // 478, x mirrored
   blendshapes: Map<string, number>;
+  /** Facial transformation matrix (4x4, column major) of the last face result. Valid only while `hasMatrix` is true. */
+  matrix: Float32Array;
+  hasMatrix: boolean;
 }
 
 /** Reused every frame: do not keep references across frames. */
@@ -43,7 +46,7 @@ export function createTrackingResult(): TrackingResult {
     hands: Array.from({ length: MAX_HANDS }, () => ({ landmarks: makeLandmarks(HAND_LANDMARK_COUNT) })),
     handCount: 0,
     hasFace: false,
-    face: { landmarks: makeLandmarks(FACE_LANDMARK_COUNT), blendshapes: new Map() },
+    face: { landmarks: makeLandmarks(FACE_LANDMARK_COUNT), blendshapes: new Map(), matrix: new Float32Array(16), hasMatrix: false },
   };
 }
 
