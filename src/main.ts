@@ -12,7 +12,12 @@ import { RigSolver } from './rig/solver';
 import { mouthShape, eyeStatesFromBlendshapes } from './rig/face';
 import { ema } from './util/math';
 import { createStage, fitAspect } from './render/stage';
-import { outputSize } from './render/lens-math';
+import { inkWidthCanvasPx, outputSize } from './render/lens-math';
+import { FaceInk } from './lens/face-ink';
+import { drawFaceInk } from './render/face-ink-draw';
+import { persistIntensity, presetFor, resolveIntensity } from './lens/intensity';
+import { createLookControl } from './ui/look-control';
+import { stepFade } from './util/fade';
 import { ResGovernor } from './render/res-governor';
 import { LensRenderer } from './render/lens';
 import { Costumes } from './render/costumes';
@@ -257,6 +262,33 @@ async function boot(): Promise<void> {
     };
   }
   controls.setPuppet(mode === 'puppet', lens !== null);
+  // Look strength (low, medium, strong): ?look= wins, then the stored choice, default strong.
+  const lookStorage = ((): Storage | null => {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  })();
+  if (lens) {
+    const l = lens;
+    const applyLook = (id: ReturnType<typeof resolveIntensity>): void => {
+      Object.assign(l.params, presetFor(id));
+    };
+    const initialLook = resolveIntensity(window.location.search, lookStorage);
+    applyLook(initialLook);
+    createLookControl(
+      controls.element,
+      (id) => {
+        applyLook(id);
+        persistIntensity(id, lookStorage);
+      },
+      initialLook,
+    );
+  }
+  const faceInk = new FaceInk();
+  let faceInkAlpha = 0;
+  let faceInkMs = 0;
   // Air Doodle: off unless ?air=1 or the stored toggle says so. It draws on the lens canvas only.
   const airPen = new AirPen();
   const airStorage = ((): Storage | null => {
@@ -777,11 +809,13 @@ async function boot(): Promise<void> {
     const fxLive = fxReady !== null;
     const fx = policy.particles ? fxReady : null; // reduced motion: no particles, the wave trigger still runs
     if (fxLive) stepFx(now);
-    l.render('background');
+    // The paper overlay is drawn into the WebGL canvas only when its size or look changed: do it before the layers.
+    const paper = l.renderPaper();
+    l.render('background', now);
     lensCtx.drawImage(l.canvas, 0, 0);
     // Bats fly out from behind the head: over the background, under the person.
     if (fx) fx.draw(lensCtx, pool, true);
-    l.render('person');
+    l.render('person', now);
     lensCtx.drawImage(l.canvas, 0, 0);
     // The collar sits over the body but under the face: draw it, then put the face oval of the person back on top.
     let collar = false;
@@ -821,6 +855,20 @@ async function boot(): Promise<void> {
         }
       } else paintCacheValid = false;
     } else paintCacheValid = false;
+    // Face landmark ink strokes: over the doodle and the face paint, under the accessories.
+    {
+      const r = tracking ? latest : null;
+      const have = faceInk.update(
+        r && r.hasFace ? r.face.landmarks : null,
+        w,
+        h,
+        now,
+        CONFIG.FACE_INK_WOBBLE_PX * l.pxScale,
+      );
+      faceInkAlpha = stepFade(faceInkAlpha, have ? 1 : 0, faceInkMs > 0 ? now - faceInkMs : 0, CONFIG.FACE_INK_FADE_MS);
+      faceInkMs = now;
+      drawFaceInk(lensCtx, faceInk, inkWidthCanvasPx(l.params.inkPx, l.pxScale), faceInkAlpha);
+    }
     const bouncing = fxLive && policy.shake && bounce.active;
     if (bouncing) bounceShift(bounce.offset, accessories.faceMetrics.faceWidth, accessories.faceMetrics.roll, shift);
     for (const s of accessories.states) {
@@ -834,6 +882,9 @@ async function boot(): Promise<void> {
         s.place.y -= shift.y;
       } else c.draw(lensCtx, s);
     }
+    // Paper grain and vignette go over the whole drawn picture, accessories included. Sparkles, the poof and the air
+    // doodle come after it, so the user's own drawing and the effects stay clean and bright.
+    if (paper) lensCtx.drawImage(paper, 0, 0);
     if (fx) fx.draw(lensCtx, pool, false);
     const k = lensPoofScale();
     lensCtx.setTransform(k, 0, 0, k, 0, 0);
