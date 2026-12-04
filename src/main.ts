@@ -842,7 +842,7 @@ async function boot(): Promise<void> {
     lensCtx.drawImage(l.canvas, 0, 0);
     // The collar sits over the body but under the face: draw it, then put the face oval of the person back on top.
     let collar = false;
-    for (const s of accessories.states) if (s.kind === 'collar' && s.alpha > 0.01 && s.primed) collar = true;
+    for (const s of accessories.states) if ((s.kind === 'collar' || s.kind === 'torso') && s.alpha > 0.01 && s.primed) collar = true;
     if (collar && accessories.hasFace) {
       if (personLayer.width !== w || personLayer.height !== h) {
         personLayer.width = w;
@@ -850,7 +850,7 @@ async function boot(): Promise<void> {
       }
       personCtx.clearRect(0, 0, w, h);
       personCtx.drawImage(l.canvas, 0, 0);
-      for (const s of accessories.states) if (s.kind === 'collar') c.draw(lensCtx, s);
+      for (const s of accessories.states) if ((s.kind === 'collar' || s.kind === 'torso')) c.draw(lensCtx, s);
       const m = accessories.faceMetrics;
       lensCtx.save();
       lensCtx.beginPath();
@@ -897,7 +897,7 @@ async function boot(): Promise<void> {
     const bouncing = fxLive && policy.shake && bounce.active;
     if (bouncing) bounceShift(bounce.offset, accessories.faceMetrics.faceWidth, accessories.faceMetrics.roll, shift);
     for (const s of accessories.states) {
-      if (s.kind === 'collar') continue;
+      if ((s.kind === 'collar' || s.kind === 'torso')) continue;
       if (bouncing && bounces(s.kind)) {
         // Offset for this draw only: the smoothed placement is left alone.
         s.place.x += shift.x;
@@ -1189,7 +1189,7 @@ async function boot(): Promise<void> {
       const detectGate = new DetectGate(CONFIG.TRACK_BUDGET_MS);
       const currentNeeds = (): TrackerNeeds => {
         let shoulderItems = false;
-        for (const s of accessories.states) if (s.kind === 'collar') shoulderItems = true;
+        for (const s of accessories.states) if ((s.kind === 'collar' || s.kind === 'torso')) shoulderItems = true;
         return trackerNeeds({ mode: lens && lensActive() ? 'lens' : 'puppet', shoulderItems, airOn, waveOn: fxOn }, needs);
       };
       /** Lens detection: face first, then segmentation, hands and pose each in a later macrotask so a pending render can run. */

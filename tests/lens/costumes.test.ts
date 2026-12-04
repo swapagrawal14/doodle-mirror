@@ -58,8 +58,8 @@ describe('extra costumes in lens.json', () => {
   it('defines the five costumes with the briefed pieces', () => {
     expect(EXTRA_COSTUMES.map((c) => c.id)).toEqual(['witch', 'pumpkin', 'skeleton', 'mummy', 'devil']);
     expect(itemsForSkin(m, 'witch').map((i) => i.id)).toEqual(['witch_hat', 'clip_broom']);
-    expect(itemsForSkin(m, 'pumpkin').map((i) => i.id)).toEqual(['pumpkin_stem']);
-    expect(itemsForSkin(m, 'skeleton').map((i) => i.id)).toEqual(['bone_collar']);
+    expect(itemsForSkin(m, 'pumpkin').map((i) => i.id)).toEqual(['pumpkin_face', 'pumpkin_stem']);
+    expect(itemsForSkin(m, 'skeleton').map((i) => i.id)).toEqual(['skeleton_ribcage']);
     expect(itemsForSkin(m, 'mummy').map((i) => i.id)).toEqual(['mummy_wrap', 'mummy_bandage']);
     expect(itemsForSkin(m, 'devil').map((i) => i.id)).toEqual(['devil_horns', 'clip_tail']);
   });
@@ -102,7 +102,7 @@ describe('extra costumes in lens.json', () => {
 
   it('splits core items from extra items for lazy loading', () => {
     expect(coreItemIds(m).sort()).toEqual(['clip_bat', 'clip_ghost', 'clip_tulip', 'fangs', 'ghost_hood', 'vampire_collar']);
-    expect(extraItemIds(m).sort()).toEqual(['bone_collar', 'clip_broom', 'clip_tail', 'devil_horns', 'mummy_bandage', 'mummy_wrap', 'pumpkin_stem', 'witch_hat']);
+    expect(extraItemIds(m).sort()).toEqual(['clip_broom', 'clip_tail', 'devil_horns', 'mummy_bandage', 'mummy_wrap', 'pumpkin_face', 'pumpkin_stem', 'skeleton_ribcage', 'witch_hat']);
   });
 
   it('shows the default puppet skin for lens only costumes', () => {

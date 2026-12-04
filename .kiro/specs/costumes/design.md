@@ -8,15 +8,15 @@
 | Costume | Items | Paint |
 |---|---|---|
 | witch | witch_hat, clip_broom | witch (green) |
-| pumpkin | pumpkin_stem | pumpkin |
-| skeleton | bone_collar | skeleton |
+| pumpkin | pumpkin_face + pumpkin_stem | pumpkin |
+| skeleton | skeleton_ribcage | skeleton |
 | mummy | mummy_wrap, mummy_bandage | none |
 | devil | devil_horns, clip_tail | devil (red) |
 
 Two paints were added to `scripts/gen-paint.mjs` and `PAINT_IDS`: `witch` and `devil`. The original five keep their order and bytes.
 
 ## Placement (`src/lens/accessories.ts`)
-New kinds: `hat` (witch_hat, pumpkin_stem, devil_horns), `forehead` (mummy_bandage), `clipRight` (clip_tail). `bone_collar` reuses `collar`, `mummy_wrap` reuses `hood` (face oval fit), `clip_broom` reuses `clip`.
+New kinds: `hat` (witch_hat, pumpkin_stem, devil_horns), `forehead` (mummy_bandage), `clipRight` (clip_tail). `skeleton_ribcage` uses the new `torso` kind (shoulders and hips from pose, shoulders-only estimate, face fallback), `pumpkin_face` reuses `hood`, `mummy_wrap` reuses `hood` (face oval fit), `clip_broom` reuses `clip`.
 `FaceMetrics` gains the forehead top (landmark 10) and the screen-right cheek.
 - hat: anchor at the forehead top raised `HAT_RISE_FACES` face widths along the face up axis.
 - forehead: anchor `FOREHEAD_DROP_FACES` face widths below the forehead top along the face down axis.

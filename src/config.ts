@@ -323,6 +323,15 @@ export const CONFIG = {
   ACCESSORY_D_CUTOFF: 1.0,
   /** Accessories fade in and out over this time, ms (face found or lost, fangs gate). */
   ACCESSORY_FADE_MS: 150,
+  /** Costume switch: fade and scale pop duration, ms, and the starting scale of the pop. */
+  SWITCH_FADE_MS: 350,
+  SWITCH_POP_FROM: 0.85,
+  /** Ribcage: drawn width as a multiple of the shoulder width, hips estimated this many shoulder widths below the shoulders when not tracked. */
+  TORSO_WIDTH_PER_SHOULDER: 1.05,
+  TORSO_LENGTH_PER_SHOULDER: 1.5,
+  /** Ribcage without shoulders: shoulder width as a multiple of the face width, and the shoulder line this many face widths below the chin. */
+  TORSO_SHOULDER_PER_FACE: 1.4,
+  TORSO_DROP_FACES: 0.6,
   /** Face lost: keep drawing the last placement for this long, then fade out over ACCESSORY_LOST_FADE_MS. */
   ACCESSORY_LOST_HOLD_MS: 150,
   ACCESSORY_LOST_FADE_MS: 250,
@@ -340,7 +349,7 @@ export const CONFIG = {
   PERSPECTIVE_SLICES: 10,
   PERSPECTIVE_MIN_RAD: (1.5 * Math.PI) / 180,
   /** How much of the head yaw and pitch each sticker kind follows (the collar rides lower on the neck). */
-  YAW_WEIGHT: { hat: 1, hood: 1, clip: 1, clipRight: 1, forehead: 1, collar: 0.6, fangs: 0.8 } as Readonly<Record<string, number>>,
+  YAW_WEIGHT: { hat: 1, hood: 1, clip: 1, clipRight: 1, forehead: 1, collar: 0.6, fangs: 0.8, torso: 0 } as Readonly<Record<string, number>>,
   /** Hats shift sideways with yaw by this many face widths per radian of yaw. */
   HAT_YAW_SHIFT_FACES: 0.12,
   /** Fang anchor: weights of the inner (82, 13, 312) and outer (37, 0, 267) upper lip landmarks. */

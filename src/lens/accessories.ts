@@ -3,6 +3,7 @@ import type { Landmark } from '../tracking/types';
 import { OneEuroAngleFilter, OneEuroFilter } from '../util/oneEuro';
 import { clamp } from '../util/math';
 import { stepFade } from '../util/fade';
+import { switchFade, switchPop } from '../util/switchFade';
 import { clampEuler, createEuler, eulerFromLandmarks, eulerFromMatrix, mirrorEuler } from './head-pose';
 import type { LensItem } from './costumes';
 
@@ -37,8 +38,10 @@ const LIP_OUTER = [37, 0, 267] as const;
 /** Pose landmark indices for the shoulders. */
 export const SHOULDER_LEFT = 11;
 export const SHOULDER_RIGHT = 12;
+export const HIP_LEFT = 23;
+export const HIP_RIGHT = 24;
 
-export type AccessoryKind = 'fangs' | 'collar' | 'hood' | 'clip' | 'clipRight' | 'hat' | 'forehead';
+export type AccessoryKind = 'fangs' | 'collar' | 'hood' | 'clip' | 'clipRight' | 'hat' | 'forehead' | 'torso';
 
 /** Pieces that sit on the top of the head. */
 const HAT_IDS: readonly string[] = ['witch_hat', 'pumpkin_stem', 'devil_horns'];
@@ -46,8 +49,9 @@ const HAT_IDS: readonly string[] = ['witch_hat', 'pumpkin_stem', 'devil_horns'];
 /** Item id to placement rule. Unknown ids return null (they are not drawn). */
 export function kindOf(id: string): AccessoryKind | null {
   if (id === 'fangs') return 'fangs';
-  if (id === 'vampire_collar' || id === 'bone_collar') return 'collar';
-  if (id === 'ghost_hood' || id === 'mummy_wrap') return 'hood';
+  if (id === 'vampire_collar') return 'collar';
+  if (id === 'skeleton_ribcage') return 'torso';
+  if (id === 'ghost_hood' || id === 'mummy_wrap' || id === 'pumpkin_face') return 'hood';
   if (HAT_IDS.includes(id)) return 'hat';
   if (id === 'mummy_bandage') return 'forehead';
   if (id === 'clip_tail') return 'clipRight';
@@ -177,6 +181,64 @@ export function shoulderWidth(pose: readonly Landmark[] | null, w: number, h: nu
   return sw > 1e-6 ? sw : null;
 }
 
+/** Torso geometry in lens pixels: shoulder line centre, the spine axis down to the hip line, and the shoulder width. */
+export interface TorsoFrame {
+  x: number;
+  y: number;
+  /** Shoulder width. */
+  width: number;
+  /** Shoulder centre to hip centre distance. */
+  length: number;
+  /** Clockwise rotation of the spine axis from straight down, radians. */
+  rotation: number;
+  /** True when both hips were tracked, false when the hips are estimated from the shoulders. */
+  hips: boolean;
+}
+
+export function createTorsoFrame(): TorsoFrame {
+  return { x: 0, y: 0, width: 0, length: 0, rotation: 0, hips: false };
+}
+
+/**
+ * Fills `out` from the mirrored pose landmarks. Needs both shoulders; uses both hips when they are visible and below the
+ * shoulders, else estimates the hip line from the shoulder width. Returns false without usable shoulders.
+ */
+export function torsoFrame(pose: readonly Landmark[] | null, w: number, h: number, out: TorsoFrame, minVisibility: number = CONFIG.RIG_VISIBILITY_MIN): boolean {
+  const sw = shoulderWidth(pose, w, h, minVisibility);
+  if (!pose || sw === null) return false;
+  const a = pose[SHOULDER_LEFT];
+  const b = pose[SHOULDER_RIGHT];
+  const sx = ((a.x + b.x) / 2) * w;
+  const sy = ((a.y + b.y) / 2) * h;
+  out.x = sx;
+  out.y = sy;
+  out.width = sw;
+  const ha = pose[HIP_LEFT];
+  const hb = pose[HIP_RIGHT];
+  if (ha && hb && ha.visibility >= minVisibility && hb.visibility >= minVisibility) {
+    const dx = ((ha.x + hb.x) / 2) * w - sx;
+    const dy = ((ha.y + hb.y) / 2) * h - sy;
+    const len = Math.hypot(dx, dy);
+    if (dy > 0 && len > sw * 0.5) {
+      out.length = len;
+      out.rotation = Math.atan2(-dx, dy);
+      out.hips = true;
+      return true;
+    }
+  }
+  // Shoulders only: the spine is perpendicular to the shoulder line, pointing down on screen.
+  let ux = (b.x - a.x) * w;
+  let uy = (b.y - a.y) * h;
+  if (ux < 0) {
+    ux = -ux;
+    uy = -uy;
+  }
+  out.length = sw * CONFIG.TORSO_LENGTH_PER_SHOULDER;
+  out.rotation = Math.atan2(uy, ux);
+  out.hips = false;
+  return true;
+}
+
 /** Where and how to draw one item. `width` is the drawn image width in lens pixels. */
 export interface Placement {
   /** Lens pixel position of the item's anchor point. */
@@ -188,17 +250,19 @@ export interface Placement {
   /** Head yaw and pitch for the perspective slices, already weighted per kind (0 = flat). */
   yaw: number;
   pitch: number;
+  /** Drawn height from the anchor down to the image bottom, in lens pixels. 0 keeps the aspect ratio (all but the torso). */
+  height: number;
 }
 
 export function createPlacement(): Placement {
-  return { x: 0, y: 0, width: 0, rotation: 0, yaw: 0, pitch: 0 };
+  return { x: 0, y: 0, width: 0, rotation: 0, yaw: 0, pitch: 0, height: 0 };
 }
 
 /**
  * Raw (unsmoothed) placement of one item. `shoulder` is the shoulder width in lens px or null.
  * Returns false when the kind is unknown.
  */
-export function placeItem(item: LensItem, m: FaceMetrics, shoulder: number | null, out: Placement): boolean {
+export function placeItem(item: LensItem, m: FaceMetrics, shoulder: number | null, out: Placement, torso: TorsoFrame | null = null): boolean {
   const kind = kindOf(item.id);
   if (!kind) return false;
   const sinR = Math.sin(m.roll);
@@ -207,6 +271,7 @@ export function placeItem(item: LensItem, m: FaceMetrics, shoulder: number | nul
   const wgt = CONFIG.YAW_WEIGHT[kind] ?? 1;
   out.yaw = m.yaw * wgt;
   out.pitch = m.pitch * wgt;
+  out.height = 0;
   switch (kind) {
     case 'fangs':
       out.x = m.fangX;
@@ -220,6 +285,23 @@ export function placeItem(item: LensItem, m: FaceMetrics, shoulder: number | nul
       out.x = m.chinX - sinR * drop;
       out.y = m.chinY + cosR * drop;
       out.width = shoulder !== null ? CONFIG.COLLAR_WIDTH_PER_SHOULDER * shoulder : CONFIG.COLLAR_WIDTH_PER_FACE * m.faceWidth;
+      return true;
+    }
+    case 'torso': {
+      // Anchor on the shoulder line centre, bottom edge on the hip line. Without shoulders: estimate from the face.
+      const sw = torso ? torso.width : CONFIG.TORSO_SHOULDER_PER_FACE * m.faceWidth;
+      const len = torso ? torso.length : sw * CONFIG.TORSO_LENGTH_PER_SHOULDER;
+      if (torso) {
+        out.x = torso.x;
+        out.y = torso.y;
+        out.rotation = torso.rotation;
+      } else {
+        const drop = CONFIG.TORSO_DROP_FACES * m.faceWidth;
+        out.x = m.chinX - sinR * drop;
+        out.y = m.chinY + cosR * drop;
+      }
+      out.width = CONFIG.TORSO_WIDTH_PER_SHOULDER * sw;
+      out.height = len;
       return true;
     }
     case 'hood': {
@@ -289,6 +371,10 @@ export interface ItemState {
   fyaw: OneEuroFilter;
   fpitch: OneEuroFilter;
   primed: boolean;
+  /** Costume switch fade (0..1) and pop scale, shared by all items. Draw with alpha * fade and width * pop. */
+  fade: number;
+  pop: number;
+  fh: OneEuroFilter;
 }
 
 function makeState(item: LensItem, kind: AccessoryKind): ItemState {
@@ -306,6 +392,9 @@ function makeState(item: LensItem, kind: AccessoryKind): ItemState {
     fyaw: new OneEuroFilter(c.HEAD_MIN_CUTOFF, c.HEAD_BETA, c.ACCESSORY_D_CUTOFF),
     fpitch: new OneEuroFilter(c.HEAD_MIN_CUTOFF, c.HEAD_BETA, c.ACCESSORY_D_CUTOFF),
     primed: false,
+    fade: 1,
+    pop: 1,
+    fh: new OneEuroFilter(c.ACCESSORY_MIN_CUTOFF, c.ACCESSORY_BETA, c.ACCESSORY_D_CUTOFF),
   };
 }
 
@@ -324,6 +413,9 @@ export class AccessoryTracker {
   private faceOk = false;
   private lostForMs = 0;
   private readonly euler = createEuler();
+  private readonly torso = createTorsoFrame();
+  /** Time the current item set was chosen (ms), or -1 until the next update. */
+  private switchStartMs = -1;
 
   /** Raw face geometry of the last `update`. Valid only while `hasFace` is true. */
   get faceMetrics(): Readonly<FaceMetrics> {
@@ -342,6 +434,7 @@ export class AccessoryTracker {
       if (kind) this.states.push(makeState(item, kind));
     }
     this.faceWasLost = true;
+    this.switchStartMs = -1;
   }
 
   /**
@@ -364,6 +457,14 @@ export class AccessoryTracker {
     const dt = this.lastMs < 0 ? 0 : clamp(nowMs - this.lastMs, 0, 250);
     this.lastMs = nowMs;
     const step = CONFIG.ACCESSORY_FADE_MS > 0 ? dt / CONFIG.ACCESSORY_FADE_MS : 1;
+    if (this.switchStartMs < 0) this.switchStartMs = nowMs;
+    const st = CONFIG.SWITCH_FADE_MS > 0 ? (nowMs - this.switchStartMs) / CONFIG.SWITCH_FADE_MS : 1;
+    const fade = switchFade(st);
+    const pop = switchPop(st, CONFIG.SWITCH_POP_FROM);
+    for (const s of this.states) {
+      s.fade = fade;
+      s.pop = pop;
+    }
     const ok = face !== null && computeFaceMetrics(face, w, h, this.metrics);
     this.faceOk = ok;
     if (!ok) {
@@ -390,6 +491,7 @@ export class AccessoryTracker {
         s.fr.reset();
         s.fyaw.reset();
         s.fpitch.reset();
+        s.fh.reset();
         if (s.alpha <= 0) s.primed = false;
       }
       this.faceWasLost = false;
@@ -402,8 +504,9 @@ export class AccessoryTracker {
       this.metrics.pitch = this.euler.pitch;
     }
     const shoulder = shoulderWidth(pose, w, h);
+    const torso = torsoFrame(pose, w, h, this.torso) ? this.torso : null;
     for (const s of this.states) {
-      if (!placeItem(s.item, this.metrics, shoulder, this.raw)) continue;
+      if (!placeItem(s.item, this.metrics, shoulder, this.raw, torso)) continue;
       const p = s.place;
       p.x = s.fx.filter(this.raw.x, nowMs);
       p.y = s.fy.filter(this.raw.y, nowMs);
@@ -411,6 +514,7 @@ export class AccessoryTracker {
       p.rotation = s.fr.filter(this.raw.rotation, nowMs);
       p.yaw = s.fyaw.filter(this.raw.yaw, nowMs);
       p.pitch = s.fpitch.filter(this.raw.pitch, nowMs);
+      p.height = this.raw.height > 0 ? s.fh.filter(this.raw.height, nowMs) : 0;
       s.primed = true;
       s.shown = s.kind === 'fangs' ? fangGate(jawOpen, s.shown) : true;
       s.alpha = clamp(s.alpha + (s.shown ? step : -step), 0, 1);
