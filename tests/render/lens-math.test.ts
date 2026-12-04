@@ -121,7 +121,8 @@ describe('coverUv', () => {
 describe('defaultLensParams', () => {
   it('comes from CONFIG', () => {
     expect(defaultLensParams().bands).toBe(4);
-    expect(defaultLensParams().inkPx).toBe(3);
+    expect(defaultLensParams().clean).toBe(1);
+    expect(defaultLensParams().inkStrength).toBe(0);
   });
 });
 

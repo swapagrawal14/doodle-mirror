@@ -19,6 +19,8 @@ export interface LensParams {
   featherPx: number;
   /** Tap spacing in texels of the edge preserving smoothing pass. Lower = less smeary clothes. */
   smoothRadius: number;
+  /** 1 for the Clean look (real camera pixels, see cleanColour), 0 for the cartoon looks. */
+  clean: number;
 }
 
 export function defaultLensParams(): LensParams {
@@ -336,8 +338,13 @@ export const REGION_EYE_R = 0;
 export const REGION_EYE_L = 1;
 export const REGION_MOUTH = 2;
 export const REGION_FACE = 3;
+/** Clean look only: brow right, brow left, outer lips. */
+export const REGION_BROW_R = 4;
+export const REGION_BROW_L = 5;
+export const REGION_LIPS = 6;
+export const REGION_COUNT = 7;
 export const REGION_STRIDE = 8;
-export const REGION_FLOATS = REGION_STRIDE * 4;
+export const REGION_FLOATS = REGION_STRIDE * REGION_COUNT;
 
 /** Normalised radius of the point (px, py) in region `region` (1 on the ellipse edge). Mirrors regionRadius in GLSL. */
 export function regionRadius(regions: ArrayLike<number>, region: number, px: number, py: number): number {
@@ -372,4 +379,35 @@ export function faceSmoothScale(regions: ArrayLike<number>, px: number, py: numb
 /** Final smoothing scale at a pixel: 0 on eyes and mouth, `faceSmoothScale` elsewhere. Mirrors the shader's cel mix. */
 export function smoothingScale(regions: ArrayLike<number>, px: number, py: number): number {
   return (1 - preserveWeight(regions, px, py)) * faceSmoothScale(regions, px, py);
+}
+
+/**
+ * Clean look: how much a pixel is smoothed, 0..1. The face oval weight minus the eyes, brows and lips (which stay
+ * sharp), times `CONFIG.CLEAN_SKIN_SMOOTH`. 0 outside the face. Mirrors cleanSmooth in the shader.
+ */
+export function skinSmoothWeight(regions: ArrayLike<number>, px: number, py: number): number {
+  const f = CONFIG.CLEAN_PRESERVE_FEATHER;
+  const inside = regionWeight(regions, REGION_FACE, px, py, CONFIG.LENS_FACE_FEATHER);
+  const keep = Math.max(
+    regionWeight(regions, REGION_EYE_R, px, py, f),
+    regionWeight(regions, REGION_EYE_L, px, py, f),
+    regionWeight(regions, REGION_BROW_R, px, py, f),
+    regionWeight(regions, REGION_BROW_L, px, py, f),
+    regionWeight(regions, REGION_LIPS, px, py, f),
+    regionWeight(regions, REGION_MOUTH, px, py, f),
+  );
+  return inside * (1 - keep) * CONFIG.CLEAN_SKIN_SMOOTH;
+}
+
+/** Clean look vignette multiplier (1 = untouched) at `d` (0 centre, 1 corner) for strength `v`. Mirrors the shader. */
+export function cleanVignette(d: number, v: number = CONFIG.CLEAN_VIGNETTE): number {
+  return 1 - v * smoothstep(CONFIG.CLEAN_VIGNETTE_START, CONFIG.CLEAN_VIGNETTE_END, d);
+}
+
+/** Clean look bloom: mean over the ring taps of how far each luma is above the threshold, times the strength. */
+export function bloomAmount(tapLumas: ArrayLike<number>, threshold: number = CONFIG.CLEAN_BLOOM_THRESHOLD, strength: number = CONFIG.CLEAN_BLOOM): number {
+  if (tapLumas.length === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < tapLumas.length; i++) sum += Math.max(0, tapLumas[i] - threshold) / (1 - threshold);
+  return (sum / tapLumas.length) * strength;
 }

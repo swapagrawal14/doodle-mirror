@@ -212,6 +212,7 @@ async function boot(): Promise<void> {
   let swapToken = 0;
   const applyAccessories = (): void => {
     if (costumes) accessories.setItems(itemsForSkin(costumes.manifest, activeSkin));
+    lens?.setCostume(activeSkin, performance.now());
   };
   applyAccessories();
   const video = document.createElement('video');
@@ -895,7 +896,8 @@ async function boot(): Promise<void> {
       lastInkTrack = trackVersion;
       faceInkAlpha = stepFade(faceInkAlpha, have ? 1 : 0, faceInkMs > 0 ? now - faceInkMs : 0, CONFIG.FACE_INK_FADE_MS);
       faceInkMs = now;
-      drawFaceInk(lensCtx, faceInk, inkWidthCanvasPx(l.params.inkPx, l.pxScale), faceInkAlpha);
+      // The Clean look has no ink at all, on the face or anywhere else.
+      if (l.params.clean < 0.5) drawFaceInk(lensCtx, faceInk, inkWidthCanvasPx(l.params.inkPx, l.pxScale), faceInkAlpha);
     }
     const bouncing = fxLive && policy.shake && bounce.active;
     if (bouncing) bounceShift(bounce.offset, accessories.faceMetrics.faceWidth, accessories.faceMetrics.roll, shift);

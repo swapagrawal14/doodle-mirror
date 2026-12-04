@@ -197,18 +197,36 @@ export const CONFIG = {
   /** Smallest band edge half width in luma units, so sensor noise cannot flip flat areas between tones. */
   LENS_BAND_MIN_SOFT: 0.01,
   /** The look used when there is no ?look= and nothing stored. */
-  LENS_DEFAULT_LOOK: 'medium' as 'low' | 'medium' | 'strong',
+  LENS_DEFAULT_LOOK: 'clean' as 'clean' | 'low' | 'medium' | 'strong',
   /** Three looks. Even `low` keeps flat bands and an ink line of at least 2 css px. */
   LENS_INTENSITY_PRESETS: {
-    low: { bands: 4, saturation: 1.25, inkPx: 2, inkStrength: 0.85, wobbleAmpPx: 0.8, grain: 0.1, vignette: 0.25, skinWarm: 0.05, smoothRadius: 0.75 },
-    medium: { bands: 4, saturation: 1.4, inkPx: 3, inkStrength: 0.95, wobbleAmpPx: 1.1, grain: 0.14, vignette: 0.35, skinWarm: 0.07, smoothRadius: 1 },
-    strong: { bands: 3, saturation: 1.55, inkPx: 3.5, inkStrength: 1, wobbleAmpPx: 1.5, grain: 0.18, vignette: 0.45, skinWarm: 0.09, smoothRadius: 1.5 },
+    // Clean: real camera pixels. No bands, no ink, no wobble, no grain; see the CLEAN_* settings for what it adds.
+    clean: { bands: 4, saturation: 1, inkPx: 0, inkStrength: 0, wobbleAmpPx: 0, grain: 0, vignette: 0, skinWarm: 0, smoothRadius: 1, clean: 1 },
+    low: { bands: 4, saturation: 1.25, inkPx: 2, inkStrength: 0.85, wobbleAmpPx: 0.8, grain: 0.1, vignette: 0.25, skinWarm: 0.05, smoothRadius: 0.75, clean: 0 },
+    medium: { bands: 4, saturation: 1.4, inkPx: 3, inkStrength: 0.95, wobbleAmpPx: 1.1, grain: 0.14, vignette: 0.35, skinWarm: 0.07, smoothRadius: 1, clean: 0 },
+    strong: { bands: 3, saturation: 1.55, inkPx: 3.5, inkStrength: 1, wobbleAmpPx: 1.5, grain: 0.18, vignette: 0.45, skinWarm: 0.09, smoothRadius: 1.5, clean: 0 },
   } as Readonly<
     Record<
-      'low' | 'medium' | 'strong',
-      { bands: 3 | 4; saturation: number; inkPx: number; inkStrength: number; wobbleAmpPx: number; grain: number; vignette: number; skinWarm: number; smoothRadius: number }
+      'clean' | 'low' | 'medium' | 'strong',
+      { bands: 3 | 4; saturation: number; inkPx: number; inkStrength: number; wobbleAmpPx: number; grain: number; vignette: number; skinWarm: number; smoothRadius: number; clean: number }
     >
   >,
+  /** Clean look: how much the face oval is blended toward the bilateral base (eyes, brows and lips stay sharp). */
+  CLEAN_SKIN_SMOOTH: 0.55,
+  /** Clean look: eyebrow and outer lip preserve rings grow by this factor, and their soft edge (fraction of the radius). */
+  CLEAN_BROW_GROW: 1.3,
+  CLEAN_LIPS_GROW: 1.12,
+  CLEAN_PRESERVE_FEATHER: 0.3,
+  /** Clean look: corner darkening (0..1) and where it starts and ends (0 centre, 1 corner). */
+  CLEAN_VIGNETTE: 0.2,
+  CLEAN_VIGNETTE_START: 0.55,
+  CLEAN_VIGNETTE_END: 1.05,
+  /** Clean look bloom: strength, luma threshold and tap radius in css px (8 taps, single pass). */
+  CLEAN_BLOOM: 0.28,
+  CLEAN_BLOOM_THRESHOLD: 0.7,
+  CLEAN_BLOOM_RADIUS_PX: 8,
+  /** Clean look: how far the costume colour grade applies (0 none, 1 full table values). */
+  CLEAN_LUT_STRENGTH: 0.7,
   /** Legacy XDoG gain and sharpness, kept for the inkAmount helper. */
   LENS_INK_GAIN: 8,
   LENS_INK_SHARPNESS: 6,

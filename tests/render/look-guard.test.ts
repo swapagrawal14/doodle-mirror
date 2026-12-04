@@ -2,13 +2,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../../src/config';
-import { INTENSITIES, presetFor } from '../../src/lens/intensity';
+import { CARTOON_INTENSITIES, presetFor } from '../../src/lens/intensity';
 import { bandSoftHalf, celColour, inkWidthCanvasPx, toneBand, wobbleFrame, wobbleSeed } from '../../src/render/lens-math';
 
 const lensSrc = readFileSync('src/render/lens.ts', 'utf8');
 
 describe('look guard', () => {
-  for (const id of INTENSITIES) {
+  for (const id of CARTOON_INTENSITIES) {
     const p = presetFor(id);
     describe(id, () => {
       it('has 3 to 4 bands and an ink line of 2 to 4 css px', () => {
@@ -46,6 +46,24 @@ describe('look guard', () => {
       });
     });
   }
+
+  it('the clean look has no ink, bands, wobble or grain and the shader returns before any of them', () => {
+    const c = presetFor('clean');
+    expect(c.clean).toBe(1);
+    expect(c.inkStrength).toBe(0);
+    expect(c.inkPx).toBe(0);
+    expect(c.wobbleAmpPx).toBe(0);
+    expect(c.grain).toBe(0);
+    expect(c.vignette).toBe(0);
+    for (const id of CARTOON_INTENSITIES) expect(presetFor(id).clean).toBe(0);
+    const main = lensSrc.slice(lensSrc.indexOf('void main() {\n  vec3 bg'));
+    const cleanBranch = main.indexOf('if (u_clean > 0.5)');
+    expect(cleanBranch).toBeGreaterThan(0);
+    expect(cleanBranch).toBeLessThan(main.indexOf('wobble(v_uv)'));
+    expect(cleanBranch).toBeLessThan(main.indexOf('celColour('));
+    const cleanFn = lensSrc.slice(lensSrc.indexOf('vec3 cleanColour'), lensSrc.indexOf('void main() {\n  vec3 bg'));
+    expect(cleanFn).not.toMatch(/celColour|wobble\(|INK|inkL|u_bands/);
+  });
 
   it('band edges are at most 1.5 px wide', () => {
     expect(CONFIG.LENS_BAND_EDGE_PX).toBeLessThanOrEqual(1.5);

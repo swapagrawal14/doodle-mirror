@@ -1,8 +1,8 @@
 import { INTENSITIES, type LensIntensity } from '../lens/intensity';
 
-const LABEL: Record<LensIntensity, string> = { low: 'Low', medium: 'Medium', strong: 'Strong' };
+const LABEL: Record<LensIntensity, string> = { clean: 'Clean', low: 'Low', medium: 'Medium', strong: 'Strong' };
 
-/** "Look: Low | Medium | Strong" segmented control for the control bar. Each button has aria-pressed. */
+/** "Look: Clean | Low | Medium | Strong" segmented control for the control bar. Each button has aria-pressed. */
 export function createLookControl(
   bar: HTMLElement,
   onChange: (intensity: LensIntensity) => void,

@@ -49,9 +49,17 @@ export function videoConstraints(req: CameraRequest): MediaTrackConstraints {
   return withTarget(req, sizeConstraints(CONFIG.CAMERA_RESOLUTIONS[0]));
 }
 
-/** Constraints to try in order: 1280x720, then 960x540, then 640x480. The deviceId or facingMode is kept on every rung. */
+/** Constraints to try in order: 1280x720 (ideal, with the same as minimum), then 960x540, then 640x480. The deviceId or facingMode is kept on every rung. */
 export function cameraAttempts(req: CameraRequest): MediaTrackConstraints[] {
-  return CONFIG.CAMERA_RESOLUTIONS.map((rung) => withTarget(req, sizeConstraints(rung)));
+  return CONFIG.CAMERA_RESOLUTIONS.map((rung, i) => {
+    const size = sizeConstraints(rung);
+    // The first rung also sets a minimum, so a browser that can give 1280x720 never hands back a smaller frame.
+    if (i === 0) {
+      size.width = { min: rung.width, ideal: rung.width };
+      size.height = { min: rung.height, ideal: rung.height };
+    }
+    return withTarget(req, size);
+  });
 }
 
 /** Selfie mirror for a normalised x: 1 - x when `mirror`, else unchanged. */
